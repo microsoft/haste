@@ -436,7 +436,9 @@ class JobQueueProcessor:
                 "trainingOutputPath"
             ] = f"{MetadataUtils.hash_string(record.projectId)}/{identity.task_id}"
             values[workflow.message] = self._training_cancellation_history(
-                runner, identity, values.get(workflow.message)
+                runner,
+                TaskIdentity(job_id=job["jobId"], task_id=identity.task_id),
+                values.get(workflow.message),
             )
         values[workflow.message] = MetadataUtils.append_status_message(
             values.get(workflow.message),
@@ -446,6 +448,12 @@ class JobQueueProcessor:
                 else "Task cancelled"
             ),
         )
+        if workload == Workload.TRAINING:
+            # The final workflow records are unbounded; keep the newest
+            # entries within the budget the training monitor uses.
+            values[workflow.message] = MetadataUtils.trim_status_message(
+                values[workflow.message]
+            )
         return workflow.model.model_validate(values), [
             TaskIdentity(job_id=job_id, task_id=identity.task_id)
             for job_id in jobs
@@ -464,7 +472,6 @@ class JobQueueProcessor:
         if len(jobs) != 1:
             raise RuntimeError("Multiple Batch jobs contain the same task")
         return job["jobId"], job["taskId"], jobs[0]
-
     def _training_cancellation_history(
         self,
         runner: UnifiedRunner,
