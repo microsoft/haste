@@ -12,6 +12,7 @@
 - [Consumers](#consumers)
 - [Publishing and supply chain](#publishing-and-supply-chain)
 - [Staged security rebuild](#staged-security-rebuild)
+- [Worker SQLite CLI](#worker-sqlite-cli)
 - [Open questions](#open-questions)
 
 ## Overview
@@ -327,6 +328,20 @@ named `sqlite3`. Candidate CI found no such member in its wheels or Function
 ZIPs, but did observe SQLite 3.53.4 on the imageryprep base image's PATH. These
 observations do not establish reachability through HASTE workflows or identify
 all executables in final worker images; they are not an automatic exception.
+
+## Worker SQLite CLI
+
+No direct SQLite shell invocation was identified in the reviewed HASTE
+workflow code. Remove known shell executables from the final imageryprep and
+training images after environment setup, while retaining SQLite libraries and
+Python's `sqlite3` module. Fail the image build if another `sqlite3` executable
+remains on the runtime PATH. Verify both geospatial and Python database
+operations after removal.
+
+This mitigates exposure to shell-only behavior in worker images; it does not
+change the SQLite library version, remove the source-inventory scan finding,
+or prove absence of renamed executables. Runtime SBOM triage and image
+vulnerability scans remain separate controls.
 
 ## Open questions
 

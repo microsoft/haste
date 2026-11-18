@@ -31,6 +31,14 @@ Validation for every phase: `backend-validation`. New native dependencies:
 | Produce review-only OpenSSL scan comparison without changing blocking scans | `backend-dev` | locally verified; CI validation pending |
 | Approve and publish the immutable runtime, then update consumers separately | `backend-dev` | pending explicit approval |
 
+## SQLite worker shell mitigation
+
+| Task | Agent | Status |
+|---|---|---|
+| Verify worker use and remove known SQLite shell paths without deleting libraries | `backend-dev` | in progress |
+| Build and exercise both final worker images | `backend-dev` | pending |
+| Assess image inventory and remaining SBOM finding | `security`, `security-validation` | pending |
+
 ## Status and next steps (2026-10-19)
 
 What exists:
