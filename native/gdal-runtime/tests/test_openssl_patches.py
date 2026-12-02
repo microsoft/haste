@@ -60,6 +60,8 @@ class OpenSslPatchTests(unittest.TestCase):
                 "CVE-2026-121482",
                 "CVE-2026-107494",
                 "CVE-2026-84786",
+                "CVE-2026-84785",
+                "CVE-2026-120666",
             },
         )
 

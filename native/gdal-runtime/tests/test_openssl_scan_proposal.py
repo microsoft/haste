@@ -96,6 +96,15 @@ class OpenSslScanProposalTests(unittest.TestCase):
         baseline = {"matches": [*fixes, sqlite]}
         candidate = {"matches": [sqlite], "ignoredMatches": fixes}
         proposal.compare_scans(baseline, candidate)
+        without_optional = [
+            item
+            for item in fixes
+            if item["vulnerability"]["id"] != "CVE-2026-120666"
+        ]
+        proposal.compare_scans(
+            {"matches": [*without_optional, sqlite]},
+            {"matches": [sqlite], "ignoredMatches": without_optional},
+        )
         for invalid in (
             {"matches": [], "ignoredMatches": [*fixes, sqlite]},
             {"matches": [sqlite], "ignoredMatches": fixes[:-1]},

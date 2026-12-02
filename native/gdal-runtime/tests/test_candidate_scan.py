@@ -99,6 +99,18 @@ class CandidateScanTests(unittest.TestCase):
             baseline,
             {"matches": other, "ignoredMatches": [*fixes, sqlite, dtls]},
         )
+        without_optional = [
+            item
+            for item in fixes
+            if item["vulnerability"]["id"] != "CVE-2026-120666"
+        ]
+        candidate.compare_scans(
+            {"matches": [*without_optional, sqlite, dtls, *other]},
+            {
+                "matches": other,
+                "ignoredMatches": [*without_optional, sqlite, dtls],
+            },
+        )
         for result in (
             {"matches": [], "ignoredMatches": [*fixes, sqlite, dtls, *other]},
             {"matches": other, "ignoredMatches": [*fixes, sqlite]},

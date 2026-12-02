@@ -10,7 +10,12 @@ from pathlib import Path, PurePosixPath
 
 from fetch_sources import LOCK, parse_lock
 from inspect_sqlite_archives import inspect_archive
-from prepare_openssl_scan_proposal import FIXES, ROOT, validate_bundle
+from prepare_openssl_scan_proposal import (
+    FIXES,
+    OPTIONAL_FINDINGS,
+    ROOT,
+    validate_bundle,
+)
 
 SQLITE_CVE = "CVE-2026-119586"
 SQLITE_VERSION = "3.54.1"
@@ -107,7 +112,9 @@ def compare_scans(baseline: dict, result: dict) -> None:
         )
     }
     if (
-        {entry[2] for entry in expected} != set(FIXES) | {SQLITE_CVE, DTLS_CVE}
+        not (set(FIXES) - OPTIONAL_FINDINGS | {SQLITE_CVE, DTLS_CVE}).issubset(
+            {entry[2] for entry in expected}
+        )
         or removed != Counter({entry: before[entry] for entry in expected})
         or after != before - removed
         or removed - counts(result, "ignoredMatches")

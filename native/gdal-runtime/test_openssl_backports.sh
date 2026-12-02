@@ -28,3 +28,9 @@ cc -Wall -Wextra -Werror \
   -L"$PREFIX/lib" -Wl,-rpath,"$PREFIX/lib" -lcrypto \
   -o "$TEST_ROOT/openssl-peer-address"
 "$TEST_ROOT/openssl-peer-address"
+
+cc -Wall -Wextra -Werror \
+  -I"$PREFIX/include" "$ROOT/tests/openssl_siv_late_aad.c" \
+  -L"$PREFIX/lib" -Wl,-rpath,"$PREFIX/lib" -lcrypto \
+  -o "$TEST_ROOT/openssl-siv-late-aad"
+"$TEST_ROOT/openssl-siv-late-aad"

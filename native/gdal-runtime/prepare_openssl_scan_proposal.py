@@ -32,7 +32,12 @@ FIXES = {
     "CVE-2026-121482": "468c287cf451a834b370b69ab321b8ffdfac23aa",  # pragma: allowlist secret
     "CVE-2026-107494": "734c6cd7444bdbf589bfec917e47598c1b21ddd3",  # pragma: allowlist secret
     "CVE-2026-84786": "1ad851363d5b8588b0d40edcc045fd633e93f0c2",  # pragma: allowlist secret
+    "CVE-2026-84785": "7a14b6e410c881365881596231ea6f88e7d27c6e",  # pragma: allowlist secret
+    "CVE-2026-120666": "d48c5f13ade12430eb6ada25224ba04261310c41",  # pragma: allowlist secret
 }
+
+# The Grype database may not yet include this newly published advisory.
+OPTIONAL_FINDINGS = {"CVE-2026-120666"}
 
 
 def build_proposal(
@@ -143,7 +148,9 @@ def compare_scans(baseline: dict, proposed: dict) -> None:
         if entry[1] == "pkg:generic/openssl@3.5.9" and entry[2] in FIXES
     }
     if (
-        {entry[2] for entry in expected} != set(FIXES)
+        not set(FIXES)
+        .difference(OPTIONAL_FINDINGS)
+        .issubset({entry[2] for entry in expected})
         or removed != Counter({entry: before[entry] for entry in expected})
         or after != before - removed
         or removed - counts(proposed, "ignoredMatches")
