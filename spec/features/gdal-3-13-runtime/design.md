@@ -265,6 +265,13 @@ upload, it validates the six-wheel set, matching runtime pins, notice status,
 all locked native source/version entries in the SBOM, provenance attestations,
 and SHA-256 manifest. Existing release assets are never overwritten.
 
+Release evidence is bundled as
+`gdal-runtime-<runtime-version>-evidence.zip`, preserving the original
+manifest, SBOM, notices and checksum file byte-for-byte. This avoids
+collisions with evidence from earlier builds. The six wheels remain separate.
+Extract the evidence alongside the wheels to run `sha256sum -c SHA256SUMS`;
+verify the extracted files against their individual provenance attestations.
+
 **Rebuilds** go through the same pipeline and bump the `+haste.N` build
 number. They happen:
 
