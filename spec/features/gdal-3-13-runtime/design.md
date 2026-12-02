@@ -289,11 +289,10 @@ Candidate training smoke tests explicitly substitute the new build number in
 the exact pinned wheel filenames and use only files from the candidate bundle;
 they reject mixed source builds, missing wheels and downgrades.
 
-Both inventory and artifact scans remain blocking. A version-based match may
-be excepted only after review establishes the exact patch or non-applicability
-in every affected artifact. Exceptions require explicit security approval,
-precise scope and a documented removal condition. Until then the unresolved
-finding blocks publication.
+Both inventory and artifact scans remain blocking. Exceptions require explicit
+security approval, precise scope and a documented removal condition. An
+exception can represent a verified patch, non-applicability, or explicit
+temporary risk acceptance; it must not be presented as a fix.
 
 The inventory gate generates a temporary Grype configuration only after
 validating the exact runtime bundle, SBOM, source lock and OpenSSL patch
@@ -305,6 +304,12 @@ the artifact scan remains independent and blocking. The SBOM retains actual
 versions. Remove these exceptions when fixed releases or more precise inventory
 allow the unmodified scan to pass. Worker-image and inherited-layer findings
 must be assessed separately.
+
+CVE-2026-95690 is an approved temporary risk acceptance for the verified
+`3.13.3+haste.2` runtime SBOM with OpenSSL 3.5.9. The vulnerable DTLS code
+is not patched by this exception. Remove it when an upstream DTLS fix is
+backported or a release containing that fix is adopted. This does not apply
+to worker-image scans or other runtimes.
 
 A separate review-only OpenSSL comparison still leaves the SQLite finding
 visible. The pinned Grype release does not support VEX against this SBOM

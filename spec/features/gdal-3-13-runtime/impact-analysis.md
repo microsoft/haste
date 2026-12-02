@@ -122,9 +122,10 @@ layers separately from the merged filesystem. Keep both vulnerability scans
 blocking; do not infer worker-image applicability from the runtime archive
 result.
 
-The vulnerability database also reports CVE-2026-95690. Its upstream fix
-proposal remains open, so this finding remains visible and blocking; it is
-not included in the patched OpenSSL exceptions.
+The inventory scan treats CVE-2026-95690 as a temporary risk acceptance for
+the verified `3.13.3+haste.2` candidate with OpenSSL 3.5.9. The DTLS code
+remains unpatched. The exception does not apply to other runtimes or image
+scans; remove it when an upstream fix is backported or a fixed release ships.
 
 Sources: [OpenSSL advisory](https://openssl-library.org/news/secadv/20261110.txt)
 and [SQLite CLI advisory](https://github.com/advisories/GHSA-2h5x-4qp8-353h).

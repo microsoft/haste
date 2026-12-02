@@ -3,7 +3,9 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -32,6 +34,27 @@ class CandidateScanTests(unittest.TestCase):
             with zipfile.ZipFile(wheel, "w") as archive:
                 archive.writestr("lib/libsqlite3.so", b"\x7fELF sqlite core")
             candidate.verify_sqlite((wheel,), self.bom)
+
+    def test_dtls_exception_rejects_other_runtime_versions(self) -> None:
+        candidate.verify_dtls_scope("3.13.3+haste.2")
+        with self.assertRaisesRegex(ValueError, "approved runtime"):
+            candidate.verify_dtls_scope("3.13.3+haste.1")
+
+    def test_dtls_exception_rejects_another_openssl_version(self) -> None:
+        _, sources = parse_lock(LOCK.read_text(encoding="utf-8"))
+        sources = [
+            (
+                replace(source, version="3.5.10")
+                if source.name == "openssl"
+                else source
+            )
+            for source in sources
+        ]
+        with patch.object(
+            candidate, "parse_lock", return_value=("2", sources)
+        ):
+            with self.assertRaisesRegex(ValueError, "OpenSSL version"):
+                candidate.verify_dtls_scope("3.13.3+haste.2")
 
     def test_rejects_shell_recovery_or_wrong_sbom(self) -> None:
         for name, data in (
@@ -64,18 +87,22 @@ class CandidateScanTests(unittest.TestCase):
         sqlite = match(
             "sqlite", "pkg:generic/sqlite@3.54.1", candidate.SQLITE_CVE
         )
+        dtls = match(
+            "openssl", "pkg:generic/openssl@3.5.9", candidate.DTLS_CVE
+        )
         other = [
             match("openssl", "pkg:generic/openssl@3.5.9", cve)
-            for cve in ("CVE-2026-95690", "CVE-2000-0001")
+            for cve in ("CVE-2000-0001",)
         ]
-        baseline = {"matches": [*fixes, sqlite, *other]}
+        baseline = {"matches": [*fixes, sqlite, dtls, *other]}
         candidate.compare_scans(
-            baseline, {"matches": other, "ignoredMatches": [*fixes, sqlite]}
+            baseline,
+            {"matches": other, "ignoredMatches": [*fixes, sqlite, dtls]},
         )
         for result in (
-            {"matches": [], "ignoredMatches": [*fixes, sqlite, *other]},
-            {"matches": other, "ignoredMatches": fixes},
-            {"matches": [sqlite, *other], "ignoredMatches": fixes},
+            {"matches": [], "ignoredMatches": [*fixes, sqlite, dtls, *other]},
+            {"matches": other, "ignoredMatches": [*fixes, sqlite]},
+            {"matches": [dtls, *other], "ignoredMatches": [*fixes, sqlite]},
         ):
             with self.subTest(result=result), self.assertRaises(ValueError):
                 candidate.compare_scans(baseline, result)

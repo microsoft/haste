@@ -14,6 +14,20 @@ from prepare_openssl_scan_proposal import FIXES, ROOT, validate_bundle
 
 SQLITE_CVE = "CVE-2026-119586"
 SQLITE_VERSION = "3.54.1"
+DTLS_CVE = "CVE-2026-95690"
+DTLS_OPENSSL_VERSION = "3.5.9"
+DTLS_RUNTIME_VERSION = "3.13.3+haste.2"
+
+
+def verify_dtls_scope(runtime_version: str) -> None:
+    if runtime_version != DTLS_RUNTIME_VERSION:
+        raise ValueError("DTLS exception is outside its approved runtime")
+    _, sources = parse_lock(LOCK.read_text(encoding="utf-8"))
+    openssl = [source for source in sources if source.name == "openssl"]
+    if len(openssl) != 1 or openssl[0].version != DTLS_OPENSSL_VERSION:
+        raise ValueError(
+            "DTLS exception is outside its approved OpenSSL version"
+        )
 
 
 def verify_sqlite(wheels: tuple[Path, ...], bom: dict) -> None:
@@ -83,14 +97,17 @@ def compare_scans(baseline: dict, result: dict) -> None:
     expected = {
         entry
         for entry in before
-        if (entry[1] == "pkg:generic/openssl@3.5.9" and entry[2] in FIXES)
+        if (
+            entry[1] == f"pkg:generic/openssl@{DTLS_OPENSSL_VERSION}"
+            and entry[2] in set(FIXES) | {DTLS_CVE}
+        )
         or (
             entry[1] == f"pkg:generic/sqlite@{SQLITE_VERSION}"
             and entry[2] == SQLITE_CVE
         )
     }
     if (
-        {entry[2] for entry in expected} != set(FIXES) | {SQLITE_CVE}
+        {entry[2] for entry in expected} != set(FIXES) | {SQLITE_CVE, DTLS_CVE}
         or removed != Counter({entry: before[entry] for entry in expected})
         or after != before - removed
         or removed - counts(result, "ignoredMatches")
@@ -112,11 +129,12 @@ def main() -> None:
             json.loads(args.compare_baseline.read_text(encoding="utf-8")),
             json.loads(args.compare_result.read_text(encoding="utf-8")),
         )
-        print("Only the verified candidate-specific findings were excepted")
+        print("Only the candidate-specific findings were excepted")
         return
     if not args.artifact_dir or not args.output:
         parser.error("--artifact-dir and --output are required")
     bundle = validate_bundle(args.artifact_dir)
+    verify_dtls_scope(bundle.runtime_version)
     bom = json.loads(
         (args.artifact_dir / "bom.cdx.json").read_text(encoding="utf-8")
     )
@@ -145,6 +163,14 @@ def main() -> None:
         len(lines),
     )
     lines[insertion:insertion] = [
+        "  # TEMPORARY RISK ACCEPTANCE: DTLS is not patched in this build.",
+        "  # Limited to the verified 3.13.3+haste.2 runtime SBOM, OpenSSL 3.5.9.",
+        "  # Fix proposal: https://github.com/openssl/openssl/pull/33729",
+        "  # Remove when the upstream fix is backported or a fixed release ships.",
+        f"  - vulnerability: {DTLS_CVE}",
+        "    package:",
+        "      name: openssl",
+        f"      version: {DTLS_OPENSSL_VERSION}",
         "  # SQLite recovery shell is absent from the verified wheels.",
         "  # Upstream fix: https://sqlite.org/src/info/d684ccc9ec4e41d8",
         "  # Remove when inventory distinguishes the shell from the library.",
@@ -154,8 +180,8 @@ def main() -> None:
         f"      version: {SQLITE_VERSION}",
     ]
     lines[0] = (
-        "# Candidate-only: OpenSSL upstream fix identities are verified "
-        "against openssl-patches.lock."
+        "# Candidate-only: backports are verified; DTLS is a temporary "
+        "risk acceptance, not a fix."
     )
     args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
