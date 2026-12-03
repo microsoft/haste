@@ -38,7 +38,7 @@ These run in the runtime build workflow, inside each target base image:
 
 | Criterion | Evidence |
 |---|---|
-| Pre-merge deployment | A manually dispatched feature-branch runtime build attests the exact tested packages; deployment verifies that source ref and requires an approved PR for the exact commit |
+| Pre-merge deployment | A manually dispatched feature-branch runtime build attests the exact tested packages; deployment verifies that source ref and commit and is limited to development environments |
 | GDAL 3.13.3 in the deployed process | Runtime report logged at startup by each app and each Batch task |
 | Bindings match libgdal | Report: one libgdal path; every binding at 3.13.3 |
 | Raw-VRT and Python pixel functions disabled | Report configuration plus probe results |

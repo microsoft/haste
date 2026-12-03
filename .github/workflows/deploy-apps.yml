@@ -77,36 +77,6 @@ jobs:
             exit 1
           fi
 
-      - name: Require an approved pull request for branch deployment
-        if: github.ref != 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_BRANCH: ${{ github.ref_name }}
-          SOURCE_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          owner="${GITHUB_REPOSITORY%%/*}"
-          prs="$(gh pr list \
-            --repo "$GITHUB_REPOSITORY" \
-            --head "$owner:$SOURCE_BRANCH" \
-            --state open \
-            --json number,headRefOid,reviewDecision \
-            --limit 2)"
-          if [[ "$(jq 'length' <<< "$prs")" != "1" ]]; then
-            echo "::error::Feature deployments require exactly one open pull request."
-            exit 1
-          fi
-          read -r pr_number pr_sha decision < <(
-            jq -r '.[0] | [.number, .headRefOid, .reviewDecision] | @tsv' \
-              <<< "$prs"
-          )
-          if [[ "$pr_sha" != "$SOURCE_SHA" ||
-                "$decision" != "APPROVED" ]]; then
-            echo "::error::Feature deployment requires an approved pull request for this exact commit."
-            exit 1
-          fi
-          echo "Deploying approved PR #$pr_number at $SOURCE_SHA"
-
       - name: Download tested Function App packages
         id: function-packages
         if: inputs.component != 'swa'

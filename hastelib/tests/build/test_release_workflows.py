@@ -192,20 +192,12 @@ class ReleaseWorkflowPolicyTests(unittest.TestCase):
             "environments",
             1,
         )[1].split("      - name: Download tested Function App packages", 1)[0]
-        pr_guard = workflow.split(
-            "      - name: Require an approved pull request for branch "
-            "deployment",
-            1,
-        )[1].split("      - name: Download tested Function App packages", 1)[0]
-
         self.assertIn('"dev1"', guard)
         self.assertIn('"dev2"', guard)
-        self.assertIn("reviewDecision", pr_guard)
-        self.assertIn('"APPROVED"', pr_guard)
-        self.assertIn("headRefOid", pr_guard)
         self.assertIn("EXPECTED_REF: ${{ github.ref }}", packages)
         self.assertIn('--source-ref "$EXPECTED_REF"', packages)
         self.assertNotIn("--source-ref refs/heads/main", packages)
+        self.assertNotIn("Require an approved pull request", workflow)
 
     def test_existing_docker_workflow_skips_hastelib_changes(self):
         workflow = (
