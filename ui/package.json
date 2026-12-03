@@ -31,7 +31,7 @@
     "brace-expansion": "^5.0.9",
     "chart.js": "^4.4.4",
     "clipper-lib": "^6.4.2",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.2",
     "d3": "^7.9.0",
     "eslint-utils": "^3.0.0",
     "geotiff": "^2.1.3",
