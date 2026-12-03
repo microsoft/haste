@@ -2,11 +2,13 @@
 
 ## Order
 
-1. Publish the runtime and binding wheels to `haste-binaries`. They are
-   additive: nothing references them until a consumer switches.
-2. Deploy to dev environments: Function Apps from build-once packages, then
-   both Batch images. Collect the runtime report from every app and from one
-   imagery preparation run and one training/inference run.
+1. The verified `3.13.3+haste.2` runtime and binding wheels are published
+   immutably. The consumer-pin change updates all consumers and validates the
+   pinned assets.
+2. Separately approve and deploy to dev environments: Function Apps from
+   build-once packages, then both Batch images. Collect the runtime report
+   from every app and from one imagery preparation run and one
+   training/inference run.
 3. Run the UI smoke tests: tiles, labeling and results views.
 4. Deploy to production only after the security reviewer approves the
    evidence.
@@ -25,11 +27,10 @@ old dependencies. Rebase before deploying once this lands.
 
 ## Security rebuild staging
 
-Keep all consumers pinned to the previously published runtime while the next
-candidate is built and reviewed. After explicit security and publication
-approval, publish the complete verified runtime and binding set through the
-protected workflow. Verify the immutable assets exist before a separate
-consumer-pin change references them. Deployment remains separately approved.
+For each security rebuild, keep consumers pinned to the last published runtime
+while the candidate is built and reviewed. Switch only after security and
+publication approval, and verify all immutable assets before updating consumer
+pins. Deployment remains separately approved.
 
 Do not treat an unreviewed scanner exception as a fix. If a finding cannot be
 fixed or proven inapplicable with approved evidence, publication remains blocked.

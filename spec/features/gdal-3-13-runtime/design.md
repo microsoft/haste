@@ -38,14 +38,15 @@ The runtime wheel also carries:
 
 ## Runtime composition
 
-The table describes the previously published runtime; the staged security
-candidate is described separately below and does not change consumer pins.
+The component versions below describe the published `3.13.3+haste.2` runtime.
+All runtime consumers reference that immutable wheel set; deployment remains
+separately approved.
 
 | Component | Version | Source | Notes |
 |---|---|---|---|
 | GDAL | 3.13.3 | OSGeo release tarball | Minimal driver set; raw VRT bands compiled out |
 | PROJ | 9.8.1 | OSGeo release tarball | Built without curl or libtiff, so no network grid downloads |
-| SQLite | 3.53.4 | sqlite.org amalgamation | Needed by PROJ (`proj.db`) and GeoPackage |
+| SQLite | 3.54.1 | sqlite.org amalgamation | Needed by PROJ (`proj.db`) and GeoPackage |
 | curl | 8.22.0 | curl release tarball | HTTPS-only build, for `/vsicurl/` reads |
 | OpenSSL | 3.5.9 (LTS) | OpenSSL release tarball | TLS for curl |
 | zlib | 1.3.2 | zlib release tarball | DEFLATE |
@@ -73,7 +74,7 @@ candidate is described separately below and does not change consumer pins.
 The build refuses any file whose hash doesn't match.
 
 Wheels carry a local version label tied to the runtime build, for example
-`rasterio 1.4.4+haste.1`. Binding wheels declare
+`rasterio 1.4.4+haste.2`. Binding wheels declare
 `Requires-Dist: haste-gdal-runtime==<same build>`. pip therefore refuses to
 mix bindings from one runtime build with another, or with PyPI binaries.
 
@@ -291,8 +292,8 @@ explicit values. While a new runtime is under review, consumer requirements
 continue to name the last published wheel set. A consistency guard verifies
 that every consumer uses that set and that a candidate does not precede it.
 The guard also compares all published wheel digests with the checked-in
-published-asset lock. Switch consumers only after the new six-wheel set has
-been approved, published immutably and verified as available.
+published-asset lock. Build `3.13.3+haste.2` has been approved, published
+immutably and verified as available; consumer pins reference that set.
 Candidate training smoke tests explicitly substitute the new build number in
 the exact pinned wheel filenames and use only files from the candidate bundle;
 they reject mixed source builds, missing wheels and downgrades.
