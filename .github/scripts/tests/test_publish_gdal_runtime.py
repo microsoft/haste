@@ -201,9 +201,7 @@ class PublishGdalRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             directory = self._bundle_directory(Path(temp_dir))
             manifest_path = directory / "manifest.json"
-            manifest = json.loads(
-                manifest_path.read_text(encoding="utf-8")
-            )
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             manifest["binding_versions"]["fiona"] = "1.10.0"
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
@@ -269,28 +267,83 @@ class PublishGdalRuntimeTests(unittest.TestCase):
     def test_publishes_and_verifies_all_assets(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             bundle = validate_bundle(self._bundle_directory(Path(temp_dir)))
-            listed = []
+            legacy = ["manifest.json", "bom.cdx.json", "SHA256SUMS"]
+            published = []
+            evidence_name = "gdal-runtime-3.13.3+haste.2-evidence.zip"
 
             def list_assets() -> list[str]:
-                if not listed:
-                    listed.extend(path.name for path in bundle.assets)
-                    return []
-                return listed
+                return legacy + published
 
-            runner = mock.Mock(return_value="")
+            def upload(command: list[str]) -> str:
+                evidence = next(
+                    Path(arg)
+                    for arg in command
+                    if arg.endswith("-evidence.zip")
+                )
+                self.assertEqual(evidence.name, evidence_name)
+                with zipfile.ZipFile(evidence) as archive:
+                    self.assertEqual(
+                        set(archive.namelist()),
+                        {
+                            "manifest.json",
+                            "bom.cdx.json",
+                            "THIRD_PARTY_NOTICES.txt",
+                            "SHA256SUMS",
+                        },
+                    )
+                    for name in archive.namelist():
+                        self.assertEqual(
+                            archive.read(name),
+                            (bundle.directory / name).read_bytes(),
+                        )
+                published.extend(
+                    Path(arg).name
+                    for arg in command
+                    if arg.endswith((".whl", "-evidence.zip"))
+                )
+                return ""
+
+            runner = mock.Mock(side_effect=upload)
             publish_bundle(
                 bundle,
                 runner=runner,
                 asset_lister=list_assets,
             )
 
-        runner.assert_called_once()
-        command = runner.call_args.args[0]
-        self.assertIn("haste-binaries", command)
-        self.assertIn("--repo", command)
-        self.assertEqual(
-            len([arg for arg in command if arg.endswith(".whl")]), 6
-        )
+            runner.assert_called_once()
+            command = runner.call_args.args[0]
+            self.assertIn("haste-binaries", command)
+            self.assertIn("--repo", command)
+            self.assertEqual(
+                len([arg for arg in command if arg.endswith(".whl")]), 6
+            )
+
+    def test_existing_versioned_evidence_prevents_any_upload(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            bundle = validate_bundle(self._bundle_directory(Path(temp_dir)))
+            runner = mock.Mock()
+            with self.assertRaisesRegex(ValueError, "will not be overwritten"):
+                publish_bundle(
+                    bundle,
+                    runner=runner,
+                    asset_lister=lambda: [
+                        "gdal-runtime-3.13.3+haste.2-evidence.zip"
+                    ],
+                )
+            runner.assert_not_called()
+
+    def test_missing_uploaded_evidence_fails_verification(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            bundle = validate_bundle(self._bundle_directory(Path(temp_dir)))
+            names = iter(
+                [[], [p.name for p in bundle.assets if p.suffix == ".whl"]]
+            )
+            with self.assertRaisesRegex(RuntimeError, "evidence.zip"):
+                publish_bundle(
+                    bundle,
+                    runner=mock.Mock(),
+                    asset_lister=lambda: next(names),
+                )
 
 
 if __name__ == "__main__":
