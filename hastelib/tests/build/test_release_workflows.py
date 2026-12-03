@@ -165,6 +165,14 @@ class ReleaseWorkflowPolicyTests(unittest.TestCase):
         )
         self.assertIn("func azure functionapp publish", deploy_script)
 
+    def test_deploy_runner_is_pinned_for_the_microsoft_apt_repository(self):
+        workflow = (
+            REPO_ROOT / ".github/workflows/deploy-apps.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("runs-on: ubuntu-24.04", workflow)
+        self.assertNotIn("runs-on: ubuntu-latest", workflow)
+
     def test_feature_runtime_build_attests_without_publishing(self):
         workflow = (
             REPO_ROOT / ".github/workflows/gdal-runtime-build.yml"
