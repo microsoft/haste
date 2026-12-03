@@ -12,6 +12,7 @@
 - [Consumers](#consumers)
 - [Publishing and supply chain](#publishing-and-supply-chain)
 - [Staged security rebuild](#staged-security-rebuild)
+- [Worker SQLite CLI](#worker-sqlite-cli)
 - [Open questions](#open-questions)
 
 ## Overview
@@ -37,14 +38,15 @@ The runtime wheel also carries:
 
 ## Runtime composition
 
-The table describes the previously published runtime; the staged security
-candidate is described separately below and does not change consumer pins.
+The component versions below describe the published `3.13.3+haste.2` runtime.
+All runtime consumers reference that immutable wheel set; deployment remains
+separately approved.
 
 | Component | Version | Source | Notes |
 |---|---|---|---|
 | GDAL | 3.13.3 | OSGeo release tarball | Minimal driver set; raw VRT bands compiled out |
 | PROJ | 9.8.1 | OSGeo release tarball | Built without curl or libtiff, so no network grid downloads |
-| SQLite | 3.53.4 | sqlite.org amalgamation | Needed by PROJ (`proj.db`) and GeoPackage |
+| SQLite | 3.54.1 | sqlite.org amalgamation | Needed by PROJ (`proj.db`) and GeoPackage |
 | curl | 8.22.0 | curl release tarball | HTTPS-only build, for `/vsicurl/` reads |
 | OpenSSL | 3.5.9 (LTS) | OpenSSL release tarball | TLS for curl |
 | zlib | 1.3.2 | zlib release tarball | DEFLATE |
@@ -72,7 +74,7 @@ candidate is described separately below and does not change consumer pins.
 The build refuses any file whose hash doesn't match.
 
 Wheels carry a local version label tied to the runtime build, for example
-`rasterio 1.4.4+haste.1`. Binding wheels declare
+`rasterio 1.4.4+haste.2`. Binding wheels declare
 `Requires-Dist: haste-gdal-runtime==<same build>`. pip therefore refuses to
 mix bindings from one runtime build with another, or with PyPI binaries.
 
@@ -272,6 +274,12 @@ collisions with evidence from earlier builds. The six wheels remain separate.
 Extract the evidence alongside the wheels to run `sha256sum -c SHA256SUMS`;
 verify the extracted files against their individual provenance attestations.
 
+The runtime workflow can also be manually dispatched on a feature branch to
+build and attest its tested Function App packages. This path does not publish
+runtime assets. The deployment workflow verifies the package attestation
+against that exact branch and commit. Feature-branch deployments are limited
+to development environments; production deployments remain main-only.
+
 **Rebuilds** go through the same pipeline and bump the `+haste.N` build
 number. They happen:
 
@@ -290,8 +298,8 @@ explicit values. While a new runtime is under review, consumer requirements
 continue to name the last published wheel set. A consistency guard verifies
 that every consumer uses that set and that a candidate does not precede it.
 The guard also compares all published wheel digests with the checked-in
-published-asset lock. Switch consumers only after the new six-wheel set has
-been approved, published immutably and verified as available.
+published-asset lock. Build `3.13.3+haste.2` has been approved, published
+immutably and verified as available; consumer pins reference that set.
 Candidate training smoke tests explicitly substitute the new build number in
 the exact pinned wheel filenames and use only files from the candidate bundle;
 they reject mixed source builds, missing wheels and downgrades.
@@ -327,6 +335,20 @@ named `sqlite3`. Candidate CI found no such member in its wheels or Function
 ZIPs, but did observe SQLite 3.53.4 on the imageryprep base image's PATH. These
 observations do not establish reachability through HASTE workflows or identify
 all executables in final worker images; they are not an automatic exception.
+
+## Worker SQLite CLI
+
+No direct SQLite shell invocation was identified in the reviewed HASTE
+workflow code. Remove known shell executables from the final imageryprep and
+training images after environment setup, while retaining SQLite libraries and
+Python's `sqlite3` module. Fail the image build if another `sqlite3` executable
+remains on the runtime PATH. Verify both geospatial and Python database
+operations after removal.
+
+This mitigates exposure to shell-only behavior in worker images; it does not
+change the SQLite library version, remove the source-inventory scan finding,
+or prove absence of renamed executables. Runtime SBOM triage and image
+vulnerability scans remain separate controls.
 
 ## Open questions
 

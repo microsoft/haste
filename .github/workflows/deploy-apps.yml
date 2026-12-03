@@ -51,7 +51,9 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    # Pinned: packages.microsoft.com has no trusted signing key for newer
+    # Ubuntu releases, so "Install tools" fails on ubuntu-latest.
+    runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     permissions:
       actions: read
@@ -64,6 +66,19 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Restrict branch deployments to development environments
+        env:
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+          SOURCE_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$SOURCE_REF" != "refs/heads/main" &&
+                "$DEPLOY_ENVIRONMENT" != "dev1" &&
+                "$DEPLOY_ENVIRONMENT" != "dev2" ]]; then
+            echo "::error::Feature-branch deployments are limited to dev1 and dev2."
+            exit 1
+          fi
+
       - name: Download tested Function App packages
         id: function-packages
         if: inputs.component != 'swa'
@@ -71,6 +86,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PACKAGE_RUN_ID: ${{ inputs.gdal_package_run_id }}
           EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
           if [[ -z "$PACKAGE_RUN_ID" ]]; then
@@ -117,7 +133,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --signer-workflow \
                 "$GITHUB_REPOSITORY/.github/workflows/gdal-runtime-build.yml" \
-              --source-ref refs/heads/main
+              --source-ref "$EXPECTED_REF"
           done
           echo "directory=$package_dir" >> "$GITHUB_OUTPUT"
 
