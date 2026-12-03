@@ -642,14 +642,20 @@ jobs:
       - training-base-smoke
     if: >-
       github.repository == 'microsoft/haste' &&
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/main'
+      (
+        (github.event_name == 'push' &&
+         github.ref == 'refs/heads/main') ||
+        (github.event_name == 'workflow_dispatch' &&
+         github.ref != 'refs/heads/main')
+      )
     runs-on: ubuntu-latest
     permissions:
       attestations: write
       contents: read
       id-token: write
     steps:
+      # Manual feature-branch runs create provenance for dev deployments only.
+      # The publisher below remains restricted to pushes on main.
       - name: Download verified runtime artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

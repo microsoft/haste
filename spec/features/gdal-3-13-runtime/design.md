@@ -274,6 +274,13 @@ collisions with evidence from earlier builds. The six wheels remain separate.
 Extract the evidence alongside the wheels to run `sha256sum -c SHA256SUMS`;
 verify the extracted files against their individual provenance attestations.
 
+The runtime workflow can also be manually dispatched on a feature branch to
+build and attest its tested Function App packages. This path does not publish
+runtime assets. The deployment workflow verifies the package attestation
+against that exact branch and requires an approved pull request for the exact
+commit. Feature-branch deployments are limited to development environments;
+production deployments remain main-only.
+
 **Rebuilds** go through the same pipeline and bump the `+haste.N` build
 number. They happen:
 

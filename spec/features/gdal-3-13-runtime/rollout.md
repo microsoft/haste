@@ -5,12 +5,16 @@
 1. The verified `3.13.3+haste.2` runtime and binding wheels are published
    immutably. The consumer-pin change updates all consumers and validates the
    pinned assets.
-2. Separately approve and deploy to dev environments: Function Apps from
+2. Before merge, manually build and attest the exact feature-branch packages,
+   then deploy them to dev1 or dev2 through the normal workflow. Verify the
+   APIs, tiles, imageryprep and training workflows. Feature-branch deployment
+   is not available for production.
+3. After merge, deploy to dev environments: Function Apps from
    build-once packages, then both Batch images. Collect the runtime report
    from every app and from one imagery preparation run and one
    training/inference run.
-3. Run the UI smoke tests: tiles, labeling and results views.
-4. Deploy to production only after the security reviewer approves the
+4. Run the UI smoke tests: tiles, labeling and results views.
+5. Deploy to production only after the security reviewer approves the
    evidence.
 
 ## Rollback

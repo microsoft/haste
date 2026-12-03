@@ -64,6 +64,49 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Restrict branch deployments to development environments
+        env:
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+          SOURCE_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$SOURCE_REF" != "refs/heads/main" &&
+                "$DEPLOY_ENVIRONMENT" != "dev1" &&
+                "$DEPLOY_ENVIRONMENT" != "dev2" ]]; then
+            echo "::error::Feature-branch deployments are limited to dev1 and dev2."
+            exit 1
+          fi
+
+      - name: Require an approved pull request for branch deployment
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: ${{ github.ref_name }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY%%/*}"
+          prs="$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" \
+            --head "$owner:$SOURCE_BRANCH" \
+            --state open \
+            --json number,headRefOid,reviewDecision \
+            --limit 2)"
+          if [[ "$(jq 'length' <<< "$prs")" != "1" ]]; then
+            echo "::error::Feature deployments require exactly one open pull request."
+            exit 1
+          fi
+          read -r pr_number pr_sha decision < <(
+            jq -r '.[0] | [.number, .headRefOid, .reviewDecision] | @tsv' \
+              <<< "$prs"
+          )
+          if [[ "$pr_sha" != "$SOURCE_SHA" ||
+                "$decision" != "APPROVED" ]]; then
+            echo "::error::Feature deployment requires an approved pull request for this exact commit."
+            exit 1
+          fi
+          echo "Deploying approved PR #$pr_number at $SOURCE_SHA"
+
       - name: Download tested Function App packages
         id: function-packages
         if: inputs.component != 'swa'
@@ -71,6 +114,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PACKAGE_RUN_ID: ${{ inputs.gdal_package_run_id }}
           EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
           if [[ -z "$PACKAGE_RUN_ID" ]]; then
@@ -117,7 +161,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --signer-workflow \
                 "$GITHUB_REPOSITORY/.github/workflows/gdal-runtime-build.yml" \
-              --source-ref refs/heads/main
+              --source-ref "$EXPECTED_REF"
           done
           echo "directory=$package_dir" >> "$GITHUB_OUTPUT"
 
