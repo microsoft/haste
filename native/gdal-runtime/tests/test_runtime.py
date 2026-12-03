@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 import tempfile
@@ -530,7 +531,17 @@ class LockTests(unittest.TestCase):
             "pyparsing",
         ):
             self.assertIn(f"{name}==", requirements)
-        self.assertEqual(requirements.count("--hash=sha256:"), 9)
+        pinned_packages = [
+            line.split("==", 1)[0]
+            for line in requirements.splitlines()
+            if "==" in line and not line[0].isspace()
+        ]
+        self.assertEqual(len(pinned_packages), 9)
+        hashes = re.findall(
+            r"(?m)^\s+--hash=sha256:([0-9a-f]+)$", requirements
+        )
+        self.assertGreaterEqual(len(hashes), len(pinned_packages))
+        self.assertTrue(all(len(digest) == 64 for digest in hashes))
 
     def test_build_script_generates_gdal_config_without_gdal_apps(self):
         build_script = (ROOT / "build.sh").read_text(encoding="utf-8")
@@ -553,7 +564,9 @@ class LockTests(unittest.TestCase):
         build_script = (ROOT / "build.sh").read_text(encoding="utf-8")
         assembler = (ROOT / "assemble_wheels.py").read_text(encoding="utf-8")
         self.assertIn("libhastez.so", build_script)
-        self.assertIn('ln -sf libhastez.so.1 "$PREFIX/lib/libz.so"', build_script)
+        self.assertIn(
+            'ln -sf libhastez.so.1 "$PREFIX/lib/libz.so"', build_script
+        )
         self.assertIn("libhastez", assembler)
 
     def test_binding_sdists_are_fetched_after_gdal_config_is_available(self):
