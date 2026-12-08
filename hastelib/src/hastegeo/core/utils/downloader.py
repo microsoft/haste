@@ -17,6 +17,7 @@ from tenacity import (
     wait_exponential,
 )
 
+from .blob import get_internal_blob_download_client
 from .gdal_security import max_download_bytes
 from .logs import Logger
 from .source_types import normalize_source_type
@@ -213,7 +214,9 @@ class ImageryDownloader:
 
         for url in set(urls):
             try:
-                blob_client = BlobClient.from_blob_url(url)
+                blob_client = get_internal_blob_download_client(url)
+                if blob_client is None:
+                    blob_client = BlobClient.from_blob_url(url)
                 blob_name = os.path.basename(blob_client.blob_name)
             except Exception as err:
                 self.logger.error(

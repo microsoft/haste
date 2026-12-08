@@ -27,8 +27,11 @@ import tempfile
 import threading
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
-from typing import NamedTuple, Optional, Tuple
+from typing import TYPE_CHECKING, NamedTuple, Optional, Tuple
 from urllib.parse import quote, unquote, urlparse
+
+if TYPE_CHECKING:
+    from azure.storage.blob import BlobClient
 
 _USER_DELEGATION_KEYS = OrderedDict()
 _USER_DELEGATION_KEY_CACHE_SIZE = 8
@@ -335,10 +338,15 @@ def sign_project_raster_url(
 
 
 def _signing_blob_target(
-    url: str, required_blob_prefix: Optional[str]
+    url: str,
+    required_blob_prefix: Optional[str],
+    *,
+    account_url: Optional[str] = None,
 ) -> Optional[Tuple[str, str]]:
     candidate = urlparse(url)
-    configured = urlparse(os.environ.get("BLOB_ACCOUNT_URL", ""))
+    configured = urlparse(
+        account_url or os.environ.get("BLOB_ACCOUNT_URL", "")
+    )
     azure_host = (
         (candidate.hostname or "")
         .lower()
@@ -398,6 +406,15 @@ def _signing_blob_target(
         if not prefix or not blob.startswith(f"{prefix}/"):
             raise ValueError("Blob URL is outside the authorized project.")
     return container, blob
+
+
+def get_internal_blob_download_client(url: str) -> Optional["BlobClient"]:
+    """Authenticate owned source blobs without forwarding identity elsewhere."""
+    client = _internal_blob_client(url)
+    if client is None:
+        return None
+    container, blob = _signing_blob_target(url, None, account_url=client.url)
+    return client.get_blob_client(container, blob)
 
 
 def sign_internal_blob_url(

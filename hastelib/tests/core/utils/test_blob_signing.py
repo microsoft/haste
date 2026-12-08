@@ -8,6 +8,7 @@ from urllib.parse import quote
 from hastegeo.core.utils.blob import (
     blob_url_without_query,
     clear_blob_client_caches,
+    get_internal_blob_download_client,
     sign_internal_blob_url,
     sign_label_project_urls,
     sign_project_raster_url,
@@ -81,6 +82,43 @@ class TestSignInternalBlobUrl(unittest.TestCase):
         self.assertEqual(
             unsigned_internal_blob_url(other_container), other_container
         )
+
+    def test_internal_download_uses_app_client_and_ignores_stale_sas(self):
+        self.client.get_blob_client.side_effect = None
+        blob = get_internal_blob_download_client(
+            f"{ACCOUNT_URL}/data/p1/a%20b.tif?sig=expired"
+        )
+        self.assertIs(blob, self.client.get_blob_client.return_value)
+        self.client.get_blob_client.assert_called_once_with(
+            "data", "p1/a b.tif"
+        )
+        self.generate.assert_not_called()
+
+    def test_external_download_does_not_receive_app_credentials(self):
+        self.assertIsNone(
+            get_internal_blob_download_client(
+                "https://provider.blob.core.windows.net/data/a.tif?sig=keep"
+            )
+        )
+        self.client.get_blob_client.assert_not_called()
+
+    def test_internal_download_rejects_other_container_and_traversal(self):
+        for path in ("other/p1/a.tif", "data/p1/%2e%2e/a.tif"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                get_internal_blob_download_client(f"{ACCOUNT_URL}/{path}")
+        self.client.get_blob_client.assert_not_called()
+
+    def test_internal_download_supports_connection_string_only_azurite(self):
+        self.client.url = "http://azurite:10000/devstoreaccount1/"
+        with patch.dict(
+            os.environ,
+            {"BLOB_CONNECTION_STRING": "emulator", "BLOB_CONTAINER": "data"},
+            clear=True,
+        ):
+            get_internal_blob_download_client(
+                "http://azurite:10000/devstoreaccount1/data/p1/a.tif"
+            )
+        self.client.get_blob_client.assert_called_once_with("data", "p1/a.tif")
 
     def test_signs_internal_url_replacing_old_query(self):
         signed = sign_internal_blob_url(f"{BLOB_URL}?sv=old&sig=stale")
