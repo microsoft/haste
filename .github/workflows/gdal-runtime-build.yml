@@ -419,6 +419,7 @@ jobs:
             hastelib.tests.core.utils.test_blob \
             hastelib.tests.core.utils.test_blob_sas \
             hastelib.tests.core.utils.test_blob_signing \
+            hastelib.tests.core.utils.test_downloader \
             hastelib.tests.core.processors.test_label_materialization \
             hastelib.tests.core.processors.test_uploader_blob_staging \
             hastelib.tests.core.processors.test_prediction_results \
@@ -426,7 +427,9 @@ jobs:
             hastelib.tests.core.data_layer.test_azure_blob_storage_data_layer \
             hastelib.tests.core.artifact_storage.test_azure_blob_artifact_storage \
             hastelib.tests.core.artifact_storage.test_unified_artifact_storage \
-            api.hastefuncapi.tests.test_loading_routes
+            hastelib.tests.workflows.test_prepare_imagery \
+            api.hastefuncapi.tests.test_loading_routes \
+            api.hastefuncapi.tests.test_project_details_route
 
       - name: Inventory SQLite CLI evidence in candidate archives
         run: |
