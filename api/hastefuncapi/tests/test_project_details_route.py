@@ -86,6 +86,36 @@ class TestGetProjectDetails(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200)
         self.loader.load.assert_awaited_once_with(include_models=False)
 
+    async def test_local_previews_and_downloads_do_not_require_blob_signing(
+        self,
+    ) -> None:
+        self.project["imageLayer"] = [
+            {
+                "postEventPreviewUrls": ["/data/project/preview.png"],
+                "labelsUrl": "file:///data/project/labels.geojson",
+                "models": [
+                    {
+                        "labelsUrl": "/data/project/train-labels.geojson",
+                        "artifacts": {
+                            "zipUrl": "file:///data/project/model.zip"
+                        },
+                    }
+                ],
+            }
+        ]
+        with patch.object(
+            function_app.config, "storage_type", "local"
+        ), patch.object(
+            function_app.config, "artifact_storage_type", "local"
+        ), patch.dict(
+            os.environ, {}, clear=True
+        ):
+            response = await function_app.GetProjectDetails(
+                make_request(include_models="true")
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.get_body()), self.project)
+
     async def test_matching_etag_returns_empty_304(self) -> None:
         first = await function_app.GetProjectDetails(make_request())
         etag = first.headers["ETag"]

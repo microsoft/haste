@@ -979,7 +979,11 @@ async def GetProjectDetails(req: func.HttpRequest) -> func.HttpResponse:
             # Signed inside the cached load so the ETag covers the tokens the
             # client holds and a 304 can never revive an expired one.
             await asyncio.to_thread(
-                sign_project_details_urls, project, project_id
+                sign_project_details_urls,
+                project,
+                project_id,
+                config.storage_type,
+                config.artifact_storage_type,
             )
             payload = json.dumps(project)
             return {

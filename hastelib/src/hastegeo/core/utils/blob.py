@@ -488,39 +488,54 @@ _LAYER_DOWNLOAD_FIELDS = (
     "buildingFootprintsUrl",
     "validAreaMaskUrl",
 )
-_MODEL_DOWNLOAD_FIELDS = ("labelsUrl", "trainingZipUrl", "inferenceZipUrl")
+_MODEL_DOWNLOAD_FIELDS = ("trainingZipUrl", "inferenceZipUrl")
 _ARTIFACT_DOWNLOAD_FIELDS = ("trainingZipUrl", "inferenceZipUrl", "zipUrl")
 
 
-def _sign_fields(item: dict, fields, prefix: str) -> None:
+def _sign_fields(
+    item: dict, fields, project_id: str, storage_type: str
+) -> None:
     for field in fields:
         if item.get(field):
-            item[field] = sign_internal_blob_url(
-                item[field], required_blob_prefix=prefix
+            item[field] = sign_project_raster_url(
+                item[field], project_id, storage_type
             )
 
 
-def sign_project_details_urls(project: dict, project_id: str) -> dict:
+def sign_project_details_urls(
+    project: dict,
+    project_id: str,
+    storage_type: str = "blob",
+    artifact_storage_type: str = "blob",
+) -> dict:
     """Sign blob URLs in a project-details dict in place and return it.
 
     Covers layer previews and label downloads, and each model's label and
     zip downloads. Stored values are never written back; callers sign the
     response copy only.
     """
-    prefix = project_blob_prefix(project_id)
     for layer in project.get("imageLayer") or []:
         for field in _PREVIEW_FIELDS:
             if layer.get(field):
                 layer[field] = [
-                    sign_internal_blob_url(url, required_blob_prefix=prefix)
+                    sign_project_raster_url(url, project_id, storage_type)
                     for url in layer[field]
                 ]
-        _sign_fields(layer, _LAYER_DOWNLOAD_FIELDS, prefix)
+        _sign_fields(layer, _LAYER_DOWNLOAD_FIELDS, project_id, storage_type)
         for model in layer.get("models") or []:
-            _sign_fields(model, _MODEL_DOWNLOAD_FIELDS, prefix)
+            _sign_fields(model, ("labelsUrl",), project_id, storage_type)
+            _sign_fields(
+                model,
+                _MODEL_DOWNLOAD_FIELDS,
+                project_id,
+                artifact_storage_type,
+            )
             if isinstance(model.get("artifacts"), dict):
                 _sign_fields(
-                    model["artifacts"], _ARTIFACT_DOWNLOAD_FIELDS, prefix
+                    model["artifacts"],
+                    _ARTIFACT_DOWNLOAD_FIELDS,
+                    project_id,
+                    artifact_storage_type,
                 )
     return project
 

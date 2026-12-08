@@ -9,8 +9,10 @@ from hastegeo.core.utils.blob import (
     blob_url_without_query,
     clear_blob_client_caches,
     get_internal_blob_download_client,
+    project_blob_prefix,
     sign_internal_blob_url,
     sign_label_project_urls,
+    sign_project_details_urls,
     sign_project_raster_url,
     sign_titiler_tile_url,
     unsigned_internal_blob_url,
@@ -140,6 +142,69 @@ class TestSignInternalBlobUrl(unittest.TestCase):
         url = "https://other.blob.core.windows.net/data/a.tif"
         with self.assertRaises(ValueError):
             sign_internal_blob_url(url)
+
+    def test_project_details_support_mixed_storage_backends(self):
+        blob_url = f"{ACCOUNT_URL}/data/{project_blob_prefix('project')}/asset"
+        for storage, artifacts in (("local", "blob"), ("blob", "local")):
+            with self.subTest(storage=storage, artifacts=artifacts):
+                metadata_url = (
+                    "/data/preview.png" if storage == "local" else blob_url
+                )
+                artifact_url = (
+                    "file:///data/model.zip"
+                    if artifacts == "local"
+                    else blob_url
+                )
+                details = {
+                    "imageLayer": [
+                        {
+                            "postEventPreviewUrls": [metadata_url],
+                            "labelsUrl": metadata_url,
+                            "models": [
+                                {
+                                    "labelsUrl": metadata_url,
+                                    "trainingZipUrl": artifact_url,
+                                    "artifacts": {"zipUrl": artifact_url},
+                                }
+                            ],
+                        }
+                    ],
+                }
+                result = sign_project_details_urls(
+                    details, "project", storage, artifacts
+                )["imageLayer"][0]
+                expected_metadata = (
+                    metadata_url
+                    if storage == "local"
+                    else f"{blob_url}?sv=1&sp=r&sig=fresh"
+                )
+                expected_artifact = (
+                    artifact_url
+                    if artifacts == "local"
+                    else f"{blob_url}?sv=1&sp=r&sig=fresh"
+                )
+                self.assertEqual(
+                    result["postEventPreviewUrls"], [expected_metadata]
+                )
+                self.assertEqual(result["labelsUrl"], expected_metadata)
+                self.assertEqual(
+                    result["models"][0]["labelsUrl"], expected_metadata
+                )
+                self.assertEqual(
+                    result["models"][0]["trainingZipUrl"], expected_artifact
+                )
+                self.assertEqual(
+                    result["models"][0]["artifacts"]["zipUrl"],
+                    expected_artifact,
+                )
+
+    def test_local_project_details_still_reject_foreign_project_blob(self):
+        details = {"imageLayer": [{"postEventPreviewUrls": [BLOB_URL]}]}
+        with self.assertRaises(ValueError):
+            sign_project_details_urls(
+                details, "another-project", "local", "local"
+            )
+        self.generate.assert_not_called()
 
     def test_local_mode_does_not_bypass_remote_or_gdal_virtual_sources(self):
         for value in (
