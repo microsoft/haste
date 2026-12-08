@@ -39,12 +39,12 @@ class FunctionPackageRequirementTests(unittest.TestCase):
             wheel_dir = root / "runtime"
             wheel_dir.mkdir()
             versions = {
-                "GDAL": "3.13.3+haste.1",
-                "rasterio": "1.4.4+haste.1",
-                "fiona": "1.10.1+haste.1",
-                "pyogrio": "0.13.0+haste.1",
-                "pyproj": "3.7.2+haste.1",
-                "haste-gdal-runtime": "3.13.3+haste.1",
+                "GDAL": "3.13.3+haste.2",
+                "rasterio": "1.4.4+haste.2",
+                "fiona": "1.10.1+haste.2",
+                "pyogrio": "0.13.0+haste.2",
+                "pyproj": "3.7.2+haste.2",
+                "haste-gdal-runtime": "3.13.3+haste.2",
             }
             for name, version in versions.items():
                 self._wheel(wheel_dir, name, version)
@@ -68,8 +68,8 @@ class FunctionPackageRequirementTests(unittest.TestCase):
             generated = output.read_text(encoding="utf-8")
 
             self.assertIn("azure-functions", generated)
-            self.assertIn("gdal==3.13.3+haste.1", generated)
-            self.assertIn("haste-gdal-runtime==3.13.3+haste.1", generated)
+            self.assertIn("gdal==3.13.3+haste.2", generated)
+            self.assertIn("haste-gdal-runtime==3.13.3+haste.2", generated)
             self.assertIn(hastegeo_wheel.resolve().as_uri(), generated)
             self.assertNotIn("3.9.2", generated)
             self.assertNotIn("1.3.11", generated)
