@@ -33,6 +33,7 @@ on:
       - "hastelib/src/hastegeo/workflows/prepare_imagery.py"
       - "hastelib/pyproject.toml"
       - "hastelib/tests/build/test_dependency_pins.py"
+      - "hastelib/tests/core/**"
       - "hastelib/tests/core/processors/test_uploader_format.py"
       - "hastelib/tests/core/utils/test_footprints.py"
       - "hastelib/tests/core/utils/test_gdal_security.py"
@@ -91,6 +92,7 @@ on:
       - "hastelib/src/hastegeo/workflows/prepare_imagery.py"
       - "hastelib/pyproject.toml"
       - "hastelib/tests/build/test_dependency_pins.py"
+      - "hastelib/tests/core/**"
       - "hastelib/tests/core/processors/test_uploader_format.py"
       - "hastelib/tests/core/utils/test_footprints.py"
       - "hastelib/tests/core/utils/test_gdal_security.py"
@@ -404,6 +406,27 @@ jobs:
             --requirements docker/imageryprep/requirements.txt \
             --wheel-dir "$RUNNER_TEMP/haste-gdal-runtime/dist" \
             --output-dir "$RUNNER_TEMP/haste-function-packages"
+
+      - name: Test keyless workflows against the packaged Linux runtime
+        run: |
+          set -euo pipefail
+          python -m zipfile -e \
+            "$RUNNER_TEMP/haste-function-packages/hastefuncapi.zip" \
+            "$RUNNER_TEMP/keyless-test-package"
+          export PYTHONPATH="$RUNNER_TEMP/keyless-test-package/.python_packages/lib/site-packages:$GITHUB_WORKSPACE"
+          export HASTE_GDAL_RUNTIME_REQUIRED=true
+          python -m unittest -v \
+            hastelib.tests.core.utils.test_blob \
+            hastelib.tests.core.utils.test_blob_sas \
+            hastelib.tests.core.utils.test_blob_signing \
+            hastelib.tests.core.processors.test_label_materialization \
+            hastelib.tests.core.processors.test_uploader_blob_staging \
+            hastelib.tests.core.processors.test_prediction_results \
+            hastelib.tests.core.processors.test_imagery_preprocess_config \
+            hastelib.tests.core.data_layer.test_azure_blob_storage_data_layer \
+            hastelib.tests.core.artifact_storage.test_azure_blob_artifact_storage \
+            hastelib.tests.core.artifact_storage.test_unified_artifact_storage \
+            api.hastefuncapi.tests.test_loading_routes
 
       - name: Inventory SQLite CLI evidence in candidate archives
         run: |
