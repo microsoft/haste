@@ -11,6 +11,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import zipfile
 from dataclasses import dataclass
 from email.message import Message
@@ -337,24 +338,43 @@ def publish_bundle(
     asset_lister: Callable[[], list[str]] = list_release_assets,
 ) -> None:
     """Publish assets to haste-binaries without overwriting existing assets."""
-    names = {path.name for path in bundle.assets}
+    if not re.fullmatch(
+        r"\d+(?:\.\d+)*\+haste\.[1-9]\d*", bundle.runtime_version
+    ):
+        raise ValueError("Invalid runtime version for release evidence")
+    wheels = tuple(path for path in bundle.assets if path.suffix == ".whl")
+    evidence = tuple(path for path in bundle.assets if path.suffix != ".whl")
+    if len(wheels) != 6 or {path.name for path in evidence} != (
+        EVIDENCE_FILES | {"SHA256SUMS"}
+    ):
+        raise ValueError("Runtime bundle is missing wheels or evidence")
+    evidence_name = f"gdal-runtime-{bundle.runtime_version}-evidence.zip"
+    names = {path.name for path in wheels} | {evidence_name}
     collisions = sorted(names & set(asset_lister()))
     if collisions:
         raise ValueError(
             "Release assets already exist and will not be overwritten: "
             + ", ".join(collisions)
         )
-    runner(
-        [
-            "gh",
-            "release",
-            "upload",
-            RELEASE_TAG,
-            *(str(path) for path in bundle.assets),
-            "--repo",
-            REPOSITORY,
-        ]
-    )
+    with tempfile.TemporaryDirectory(prefix="haste-runtime-evidence-") as tmp:
+        evidence_zip = Path(tmp) / evidence_name
+        with zipfile.ZipFile(
+            evidence_zip, "w", compression=zipfile.ZIP_DEFLATED
+        ) as archive:
+            for path in sorted(evidence):
+                archive.write(path, arcname=path.name)
+        runner(
+            [
+                "gh",
+                "release",
+                "upload",
+                RELEASE_TAG,
+                *(str(path) for path in wheels),
+                str(evidence_zip),
+                "--repo",
+                REPOSITORY,
+            ]
+        )
     missing = sorted(names - set(asset_lister()))
     if missing:
         raise RuntimeError(

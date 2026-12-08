@@ -18,14 +18,14 @@ def deployment_event(
                 "Candidate deployment requires a non-main branch."
             )
         return "push"
-    if (
-        source_ref.startswith("refs/heads/")
-        and environment == "dev1"
-        and candidate_dev1
+    if source_ref.startswith("refs/heads/") and (
+        (candidate_dev1 and environment == "dev1")
+        or (not candidate_dev1 and environment in ("dev1", "dev2"))
     ):
         return "workflow_dispatch"
     raise ValueError(
-        "Non-main deployments require explicit dev1 candidate mode."
+        "Branch deployments require dev1 candidate mode or a development "
+        "environment."
     )
 
 

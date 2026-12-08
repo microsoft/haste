@@ -101,9 +101,12 @@ verify that subsequent deployments keep them false.
 
 Permit an explicit maintainer-dispatched candidate package attestation on a
 repository branch for development validation only. Verify the build workflow,
-event, source SHA/ref, checksums and attestation before Azure login. Non-main
-deployments may target only dev1. Production continues to require main-signed
-packages. Runtime-wheel publishing conditions do not change.
+event, source SHA/ref, checksums and attestation before Azure login. Explicit
+candidate mode targets only dev1. The existing ordinary branch deployment path
+also permits dev1 and dev2; candidate mode is not a restriction on what a
+maintainer can separately build and deploy through that path. Production
+continues to require main-signed packages. Runtime-wheel publishing conditions
+do not change.
 
 ### Long sessions
 

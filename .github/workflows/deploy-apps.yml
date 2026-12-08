@@ -56,7 +56,9 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    # Pinned: packages.microsoft.com has no trusted signing key for newer
+    # Ubuntu releases, so "Install tools" fails on ubuntu-latest.
+    runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     permissions:
       actions: read

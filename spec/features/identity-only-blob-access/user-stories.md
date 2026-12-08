@@ -8,7 +8,7 @@
 | S2: Limit delegated reads | One-blob read-only tokens; trusted project/layer linkage; foreign account/container/project refused before signing; metadata stays unsigned |
 | S3: Preserve long sessions | Label edits and prediction selection survive token refresh, tab resume and retry; stale refreshes do not overwrite current results |
 | S4: Remove the File mount key | Blob-staged uploads survive instance changes; scratch is disposable; restart loses no durable output; retained share is untouched |
-| S5: Validate safely before promotion | Maintainer-dispatched candidate can deploy only to dev1; exact source and attestation checks remain; prod is main-only |
+| S5: Validate safely before promotion | Explicit dev1 candidate mode targets only dev1; normal branch deployments remain dev1/dev2; exact source and attestation checks remain; prod is main-only |
 | S6: Retire Shared Key safely | Separate approved per-account disablement, positive identity and negative key tests, redeployment persistence and rollback record |
 
 ## Agent Assignment Map

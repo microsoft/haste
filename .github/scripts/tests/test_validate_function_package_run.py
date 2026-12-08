@@ -52,11 +52,35 @@ class TestFunctionPackageRun(unittest.TestCase):
         for change in (
             {"environment": "dev2"},
             {"environment": "prod"},
-            {"candidate_dev1": False},
             {"source_ref": "refs/tags/candidate"},
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 package_run.validate_run(self.run, **{**self.args, **change})
+
+    def test_normal_branch_deployment_is_limited_to_development(self) -> None:
+        self.args["candidate_dev1"] = False
+        for environment in ("dev1", "dev2"):
+            self.args["environment"] = environment
+            package_run.validate_run(self.run, **self.args)
+        self.args["environment"] = "prod"
+        with self.assertRaises(ValueError):
+            package_run.validate_run(self.run, **self.args)
+
+    def test_normal_and_candidate_attestations_are_not_interchangeable(
+        self,
+    ) -> None:
+        jobs, artifacts = self.evidence()
+        with self.assertRaises(ValueError):
+            package_run.validate_build_evidence(
+                jobs["jobs"], artifacts["artifacts"], "a" * 40, False
+            )
+        with self.assertRaises(ValueError):
+            package_run.validate_build_evidence(
+                [{"name": "attest", "conclusion": "success"}],
+                artifacts["artifacts"],
+                "a" * 40,
+                True,
+            )
 
     def test_wrong_workflow_sha_ref_event_or_result_is_rejected(self) -> None:
         for change in (

@@ -21,6 +21,24 @@
 Validation for every phase: `backend-validation`. New native dependencies:
 `security` audits them and `security-validation` confirms.
 
+## Staged security rebuild
+
+| Task | Agent | Status |
+|---|---|---|
+| Verify SQLite advisories and OpenSSL backport provenance | `backend-dev`, `security` | upstream sources and patch application checked; applicability review pending |
+| Build and test a new candidate while consumers retain published pins | `backend-dev` | candidate compiled and passed native and image smokes; training fix and full CI rerun pending |
+| Review scanner findings and any narrowly scoped exception | `security`, `security-validation` | pending human approval |
+| Produce review-only OpenSSL scan comparison without changing blocking scans | `backend-dev` | locally verified; CI validation pending |
+| Approve and publish the immutable runtime, then update consumers | `backend-dev` | build `3.13.3+haste.2` published; consumer pins are combined with worker mitigation; deployment remains separate |
+
+## SQLite worker shell mitigation
+
+| Task | Agent | Status |
+|---|---|---|
+| Verify worker use and remove known SQLite shell paths without deleting libraries | `backend-dev` | in progress |
+| Build and exercise both final worker images | `backend-dev` | pending |
+| Assess image inventory and remaining SBOM finding | `security`, `security-validation` | pending |
+
 ## Status and next steps (2026-10-19)
 
 What exists:
