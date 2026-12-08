@@ -30,6 +30,10 @@ flags nor create prerequisite RBAC grants.
 settings and mounts. Set and persist it to true only after compatible API and
 queue packages have been deployed and validated. Reapplying IaC with the
 default after an app-only cutover would restore legacy credentials and mounts.
+For azd deployments, persist `HASTE_KEYLESS_APP_CUTOVER`,
+`HASTE_ALLOW_MAIN_SHARED_KEY_ACCESS`, and `HASTE_ALLOW_FILE_SHARED_KEY_ACCESS`
+in the target environment as their individual gates pass. Other deployment
+paths must persist the equivalent explicit parameter values.
 
 Before each stage, capture nonsecret package/image/config/role rollback metadata.
 Never copy account keys into public docs or session artifacts. Retain File data.

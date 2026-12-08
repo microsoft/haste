@@ -78,3 +78,8 @@ param pcGeoCatalogIngestPrincipalId = readEnvironmentVariable('HASTE_PC_GEOCATAL
 // Shared hub batch-subnet the multi-tenant pools live in; this env's storage
 // allowlists it so those pools can reach its blobs. Empty for single-tenant prod.
 param sharedBatchSubnetId = readEnvironmentVariable('HASTE_SHARED_BATCH_SUBNET_ID', '')
+
+// Persist these per environment only after each corresponding cutover gate.
+param keylessAppCutover = bool(readEnvironmentVariable('HASTE_KEYLESS_APP_CUTOVER', 'false'))
+param allowMainSharedKeyAccess = bool(readEnvironmentVariable('HASTE_ALLOW_MAIN_SHARED_KEY_ACCESS', 'true'))
+param allowFileSharedKeyAccess = bool(readEnvironmentVariable('HASTE_ALLOW_FILE_SHARED_KEY_ACCESS', 'true'))
