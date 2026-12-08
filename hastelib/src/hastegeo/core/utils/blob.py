@@ -552,6 +552,26 @@ def sign_label_project_urls(label_project: dict) -> dict:
     return {**label_project, "imagery": signed}
 
 
+def unsigned_label_project_urls(label_project: dict) -> dict:
+    """Keep response-only Blob credentials out of saved label imagery."""
+    imagery = label_project.get("imagery")
+    if not isinstance(imagery, dict):
+        return label_project
+    unsigned = dict(imagery)
+
+    def strip_source(match: re.Match) -> str:
+        source = unquote(match.group(0))
+        clean = unsigned_internal_blob_url(source)
+        return quote(clean, safe="") if clean != source else match.group(0)
+
+    for field in _LABEL_TILE_FIELDS:
+        if unsigned.get(field):
+            unsigned[field] = _TILE_SOURCE_PARAM.sub(
+                strip_source, unsigned[field]
+            )
+    return {**label_project, "imagery": unsigned}
+
+
 class BlobRange(NamedTuple):
     """A slice of a blob plus the metadata needed to build HTTP headers."""
 
