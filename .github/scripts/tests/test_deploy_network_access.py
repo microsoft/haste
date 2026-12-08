@@ -544,6 +544,23 @@ class TestDeployNetworkAccess(unittest.TestCase):
             )
         )
 
+    def test_unexpected_or_missing_mount_path_preserves_blob_setting(
+        self,
+    ) -> None:
+        for mount in ({"mountPath": "/unexpected"}, {}):
+            with self.subTest(mount=mount):
+                result, calls, final = self.run_deploy(
+                    component="funcqueue", mounts={"data": mount}
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("data", final["mounts"])
+                self.assertFalse(
+                    any(
+                        "--setting-names BLOB_CONNECTION_STRING" in call
+                        for call in calls
+                    )
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -79,7 +79,14 @@ def main(args: list[str]) -> int:
     elif command.startswith("functionapp show"):
         print(json.dumps({"properties": {"httpsOnly": state["httpsOnly"]}}))
     elif command == "webapp config storage-account list":
-        print(json.dumps(state.get("mounts", {})))
+        print(
+            json.dumps(
+                [
+                    {"name": name, "slotSetting": False, "value": value}
+                    for name, value in state.get("mounts", {}).items()
+                ]
+            )
+        )
     elif command == "webapp config storage-account delete":
         if state.get("failMountRemoval"):
             return 1

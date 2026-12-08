@@ -508,7 +508,16 @@ deploy_function() {
         local OLD_MOUNT
         OLD_MOUNT=$(az webapp config storage-account list \
             --name "$FUNCTION_NAME" --resource-group "$RESOURCE_GROUP" \
-            --output json | jq -r '.data.mountPath // empty')
+            --output json | jq -r '
+                if type != "array" then error("Unexpected mount response") else
+                  [ .[] | select(.name == "data") ] as $mounts |
+                  if ($mounts | length) == 0 then ""
+                  elif ($mounts | length) == 1 and
+                       ($mounts[0].value.mountPath | type) == "string" then
+                    $mounts[0].value.mountPath
+                  else error("Invalid HASTE data mount")
+                  end
+                end')
         if [ "$OLD_MOUNT" = "/data" ]; then
             az webapp config storage-account delete \
                 --name "$FUNCTION_NAME" --resource-group "$RESOURCE_GROUP" \
