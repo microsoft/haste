@@ -117,7 +117,7 @@ def validate_pins(
                 raise ValueError(f"{path}: duplicate runtime distribution")
             found.add(name)
         expected = (
-            {"haste-gdal-runtime", "rasterio"}
+            {"haste-gdal-runtime", "rasterio", "pyproj"}
             if path == "api/titilerfuncapi/requirements.txt"
             else WHEELS
         )
