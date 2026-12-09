@@ -133,6 +133,60 @@ class TestPreprocessLogsAreBestEffort(unittest.TestCase):
 
         self.assertEqual(len(logs), 1)
         self.assertEqual(logs[0].message, "Downloading imagery")
+        self.assertEqual(
+            processor.storage.get_file_remote_path.call_args.kwargs[
+                "identifier"
+            ],
+            "logs/imagery_friendly.log",
+        )
+
+    def test_multiline_worker_error_remains_one_progress_record(self) -> None:
+        processor = _build_processor()
+        content = (
+            "2026-12-09T17:15:49+00:00|Downloading imagery\n"
+            "2026-12-09T17:15:50+00:00|Error during imagery preprocessing: "
+            "The specified blob does not exist.\n"
+            "ErrorCode:BlobNotFound\n"
+            "Details: source|missing\n"
+        )
+        with patch.object(
+            processor, "_read_task_output", return_value=content
+        ):
+            logs = processor._get_image_preprocess_logs()
+
+        self.assertEqual(len(logs), 2)
+        self.assertIn("ErrorCode:BlobNotFound", logs[-1].message)
+        self.assertIn("Details: source|missing", logs[-1].message)
+
+    def test_legacy_root_log_is_still_read(self) -> None:
+        processor = _build_processor()
+        files = {
+            "imagery_friendly.log": (
+                "2026-08-12T20:00:00|Downloading imagery\n"
+            )
+        }
+        with patch.object(
+            processor, "_read_task_output", side_effect=files.get
+        ):
+            logs = processor._get_image_preprocess_logs()
+
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0].message, "Downloading imagery")
+
+    def test_bad_log_header_does_not_hide_valid_records(self) -> None:
+        processor = _build_processor()
+        with patch.object(
+            processor,
+            "_read_task_output",
+            return_value=(
+                "incomplete header\n"
+                "2026-08-12T20:00:00|Downloading imagery\n"
+            ),
+        ):
+            logs = processor._get_image_preprocess_logs()
+
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0].message, "Downloading imagery")
 
 
 class TestUpdateResultsFromJob(unittest.TestCase):

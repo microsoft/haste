@@ -2,6 +2,7 @@
 # Licensed under the MIT License.
 import json
 import os
+from datetime import datetime
 from typing import NamedTuple, Optional
 
 from hastegeo.core.runners.unified_runner import UnifiedRunner
@@ -491,24 +492,30 @@ class ImageryPostProcessor:
             )
         return content
 
-    def _get_image_preprocess_logs(self):
+    def _get_image_preprocess_logs(self) -> list[ImageryLogRecord]:
         # Best-effort: the progress log is a nicety for the status dialog, so a
         # node that went away must not fail an otherwise successful layer.
-        content = self._read_task_output("imagery_friendly.log")
-        logs = []
-        if content:
-            try:
-                logs = [
-                    ImageryLogRecord(*record.split("|"))
-                    for record in content.splitlines()
-                    if record
-                ]
-            except Exception as e:
-                self.logger.error(
-                    f"Error parsing imagery log record: {e}", stack_info=True
+        content = self._read_task_output(
+            "logs/imagery_friendly.log"
+        ) or self._read_task_output("imagery_friendly.log")
+        logs: list[ImageryLogRecord] = []
+        for line in (content or "").splitlines():
+            timestamp, delimiter, message = line.partition("|")
+            if delimiter:
+                try:
+                    datetime.fromisoformat(timestamp)
+                except ValueError:
+                    pass
+                else:
+                    logs.append(ImageryLogRecord(timestamp, message))
+                    continue
+            if logs:
+                previous = logs[-1]
+                logs[-1] = previous._replace(
+                    message=f"{previous.message}\n{line}"
                 )
-                # suggests data contract with run_imagery_preprocess.py is broken
-                raise
+            elif line.strip():
+                self.logger.warning("Ignoring malformed imagery log header")
         return logs
 
     def _update_imagery_progress(

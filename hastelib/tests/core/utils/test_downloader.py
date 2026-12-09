@@ -47,6 +47,29 @@ class TestDownloadImageryFromUrls(unittest.TestCase):
     def _files(self):
         return sorted(os.listdir(self.dst))
 
+    def test_uploaded_local_imagery_uses_blob_downloader(self) -> None:
+        url = "http://azurite:10000/devstoreaccount1/data/image.tif?sig=test"
+        with (
+            patch.dict(
+                os.environ,
+                {"BLOB_ACCOUNT_URL": "http://azurite:10000/devstoreaccount1"},
+            ),
+            patch.object(
+                self.dl,
+                "download_azure_blob_files",
+                return_value=["image.tif"],
+            ) as download_blob,
+            patch.object(
+                self.dl, "download_imagery_from_urls"
+            ) as download_http,
+        ):
+            self.assertEqual(
+                self.dl.download_imagery(urls=[url], dst_directory=self.dst),
+                ["image.tif"],
+            )
+        download_blob.assert_called_once_with([url], self.dst)
+        download_http.assert_not_called()
+
     @patch("hastegeo.core.utils.downloader.requests.get")
     def test_refuses_cross_host_redirect(self, mock_get):
         mock_get.return_value = _FakeResponse(

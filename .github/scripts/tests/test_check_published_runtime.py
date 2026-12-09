@@ -25,7 +25,7 @@ class PublishedRuntimeTests(unittest.TestCase):
             path: "\n".join(
                 f"{name} @ {prefix}{self.filenames[name]}"
                 for name in (
-                    {"haste-gdal-runtime", "rasterio"}
+                    {"haste-gdal-runtime", "rasterio", "pyproj"}
                     if path == "api/titilerfuncapi/requirements.txt"
                     else guard.WHEELS
                 )
@@ -39,6 +39,21 @@ class PublishedRuntimeTests(unittest.TestCase):
         guard.validate_pins(
             self.requirements, 1, 2, 1, self.locked, self.assets
         )
+
+    def test_titiler_requires_pyproj_pin(self) -> None:
+        path = "api/titilerfuncapi/requirements.txt"
+        requirements = dict(self.requirements)
+        requirements[path] = "\n".join(
+            line
+            for line in requirements[path].splitlines()
+            if not line.startswith("pyproj @")
+        )
+        with self.assertRaisesRegex(
+            ValueError, "incomplete runtime wheel set"
+        ):
+            guard.validate_pins(
+                requirements, 1, 2, 1, self.locked, self.assets
+            )
 
     def test_published_and_candidate_downgrades_are_rejected(self):
         for published, candidate, baseline in ((1, 2, 2), (2, 1, 1)):
