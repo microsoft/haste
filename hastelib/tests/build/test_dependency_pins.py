@@ -142,7 +142,7 @@ class GdalPinConsistencyTests(unittest.TestCase):
                 )
             }
             expected = (
-                {"haste-gdal-runtime", "rasterio"}
+                {"haste-gdal-runtime", "rasterio", "pyproj"}
                 if relative_path.endswith("titilerfuncapi/requirements.txt")
                 else all_bindings
             )
