@@ -21,6 +21,13 @@ conventions are documented in [RELEASING.md](RELEASING.md).
 
 ### Fixed
 
+- **Local TiTiler startup.** Pin pyproj to the published shared GDAL/PROJ
+  runtime and check the application import while building the image.
+- **Local imagery uploads.** Accept the configured upload endpoint and use
+  the Azure Blob downloader without allowing arbitrary local hosts or ports.
+- **Imagery preprocessing diagnostics.** Read progress logs from their
+  `logs/` directory, retain legacy log support, and preserve multiline worker
+  errors so the status panel displays the actual failure cause.
 - **Spokane video previews and new-tab links.** Each embedded player shows an
   episode thumbnail before playback, and episode links open in a new tab on
   the documentation site.
