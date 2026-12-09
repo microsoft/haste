@@ -52,6 +52,44 @@ class TestValidateImageryUrl(unittest.TestCase):
             "sourcecoop",
         )
 
+    def test_accepts_configured_upload_endpoint(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"BLOB_ACCOUNT_URL": "http://azurite:10000/devstoreaccount1"},
+        ):
+            self.assertEqual(
+                validate_imagery_url(
+                    "http://azurite:10000/devstoreaccount1/data/image.tif"
+                    "?sig=local-test"
+                ),
+                "localupload",
+            )
+
+    def test_configured_upload_endpoint_requires_matching_origin(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"BLOB_ACCOUNT_URL": "http://azurite:10000/devstoreaccount1"},
+        ):
+            for url in (
+                "http://azurite:10001/devstoreaccount1/data/image.tif",
+                "https://azurite:10000/devstoreaccount1/data/image.tif",
+                "http://localhost:10000/devstoreaccount1/data/image.tif",
+                "http://azurite.evil.example:10000/data/image.tif",
+                "http://user:password@azurite:10000/data/image.tif",  # pragma: allowlist secret
+            ):
+                with self.subTest(url=url), self.assertRaises(ValueError):
+                    validate_imagery_url(url)
+
+    def test_rejects_local_hosts_without_configured_endpoint(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            for url in (
+                "http://azurite:10000/devstoreaccount1/data/image.tif",
+                "http://localhost:10000/devstoreaccount1/data/image.tif",
+                "http://127.0.0.1:10000/devstoreaccount1/data/image.tif",
+            ):
+                with self.subTest(url=url), self.assertRaises(ValueError):
+                    validate_imagery_url(url)
+
     def test_rejects_arbitrary_host(self):
         with self.assertRaises(ValueError):
             validate_imagery_url("https://evil.example.com/x.tif")
@@ -227,6 +265,22 @@ class _FakeImageLayer:
 
 class TestValidateImageLayerImageryUrls(unittest.TestCase):
     """Tests for validate_image_layer_imagery_urls (ImageLayer-shaped wrapper)."""
+
+    def test_uploaded_local_imagery_is_accepted_for_submission(self) -> None:
+        from hastegeo.core.utils.url_allowlist import (
+            validate_image_layer_imagery_urls,
+        )
+
+        layer = _FakeImageLayer(
+            postEventImageryUrls=[
+                "http://azurite:10000/devstoreaccount1/data/image.tif"
+            ],
+        )
+        with patch.dict(
+            os.environ,
+            {"BLOB_ACCOUNT_URL": "http://azurite:10000/devstoreaccount1"},
+        ):
+            self.assertIsNone(validate_image_layer_imagery_urls(layer))
 
     def test_all_urls_on_allowlist_returns_none(self):
         from hastegeo.core.utils.url_allowlist import (
