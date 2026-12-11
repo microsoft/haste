@@ -20,6 +20,8 @@ on:
       - ".github/scripts/check_gdal_hardening.py"
       - ".github/scripts/tests/test_gdal_hardening_guard.py"
       - ".github/scripts/tests/test_deploy_network_access.py"
+      - ".github/scripts/validate_function_package_run.py"
+      - ".github/scripts/tests/test_validate_function_package_run.py"
       - ".github/scripts/check_published_runtime.py"
       - ".github/scripts/tests/test_check_published_runtime.py"
       - "api/titilerfuncapi/**"
@@ -31,6 +33,7 @@ on:
       - "hastelib/src/hastegeo/workflows/prepare_imagery.py"
       - "hastelib/pyproject.toml"
       - "hastelib/tests/build/test_dependency_pins.py"
+      - "hastelib/tests/core/**"
       - "hastelib/tests/core/processors/test_uploader_format.py"
       - "hastelib/tests/core/utils/test_footprints.py"
       - "hastelib/tests/core/utils/test_gdal_security.py"
@@ -76,6 +79,8 @@ on:
       - ".github/scripts/check_gdal_hardening.py"
       - ".github/scripts/tests/test_gdal_hardening_guard.py"
       - ".github/scripts/tests/test_deploy_network_access.py"
+      - ".github/scripts/validate_function_package_run.py"
+      - ".github/scripts/tests/test_validate_function_package_run.py"
       - ".github/scripts/check_published_runtime.py"
       - ".github/scripts/tests/test_check_published_runtime.py"
       - "api/titilerfuncapi/**"
@@ -87,6 +92,7 @@ on:
       - "hastelib/src/hastegeo/workflows/prepare_imagery.py"
       - "hastelib/pyproject.toml"
       - "hastelib/tests/build/test_dependency_pins.py"
+      - "hastelib/tests/core/**"
       - "hastelib/tests/core/processors/test_uploader_format.py"
       - "hastelib/tests/core/utils/test_footprints.py"
       - "hastelib/tests/core/utils/test_gdal_security.py"
@@ -114,6 +120,12 @@ on:
       - ".github/workflows/deploy-apps.yml"
       - ".github/workflows/gdal-runtime-build.yml"
   workflow_dispatch:
+    inputs:
+      candidate_dev1:
+        description: "Attest tested Function packages for a non-main dev1 candidate. Does not publish runtime wheels."
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -395,6 +407,30 @@ jobs:
             --wheel-dir "$RUNNER_TEMP/haste-gdal-runtime/dist" \
             --output-dir "$RUNNER_TEMP/haste-function-packages"
 
+      - name: Test keyless workflows against the packaged Linux runtime
+        run: |
+          set -euo pipefail
+          python -m zipfile -e \
+            "$RUNNER_TEMP/haste-function-packages/hastefuncapi.zip" \
+            "$RUNNER_TEMP/keyless-test-package"
+          export PYTHONPATH="$RUNNER_TEMP/keyless-test-package/.python_packages/lib/site-packages:$GITHUB_WORKSPACE"
+          export HASTE_GDAL_RUNTIME_REQUIRED=true
+          python -m unittest -v \
+            hastelib.tests.core.utils.test_blob \
+            hastelib.tests.core.utils.test_blob_sas \
+            hastelib.tests.core.utils.test_blob_signing \
+            hastelib.tests.core.utils.test_downloader \
+            hastelib.tests.core.processors.test_label_materialization \
+            hastelib.tests.core.processors.test_uploader_blob_staging \
+            hastelib.tests.core.processors.test_prediction_results \
+            hastelib.tests.core.processors.test_imagery_preprocess_config \
+            hastelib.tests.core.data_layer.test_azure_blob_storage_data_layer \
+            hastelib.tests.core.artifact_storage.test_azure_blob_artifact_storage \
+            hastelib.tests.core.artifact_storage.test_unified_artifact_storage \
+            hastelib.tests.workflows.test_prepare_imagery \
+            api.hastefuncapi.tests.test_loading_routes \
+            api.hastefuncapi.tests.test_project_details_route
+
       - name: Inventory SQLite CLI evidence in candidate archives
         run: |
           python native/gdal-runtime/inspect_sqlite_archives.py \
@@ -646,7 +682,9 @@ jobs:
         (github.event_name == 'push' &&
          github.ref == 'refs/heads/main') ||
         (github.event_name == 'workflow_dispatch' &&
-         github.ref != 'refs/heads/main')
+         startsWith(github.ref, 'refs/heads/') &&
+         github.ref != 'refs/heads/main' &&
+         !inputs.candidate_dev1)
       )
     runs-on: ubuntu-latest
     permissions:
@@ -680,6 +718,37 @@ jobs:
           path: ${{ runner.temp }}/haste-function-packages
 
       - name: Attest Function App package artifacts
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: ${{ runner.temp }}/haste-function-packages/*.zip
+
+  attest-dev1-candidate:
+    needs:
+      - target-image-smoke
+      - function-packages
+      - vulnerability-scan
+      - training-base-smoke
+      - publisher-unit
+    if: >-
+      github.repository == 'microsoft/haste' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.candidate_dev1 &&
+      startsWith(github.ref, 'refs/heads/') &&
+      github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: dev1
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+    steps:
+      - name: Download tested candidate Function packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: haste-function-packages-${{ github.sha }}
+          path: ${{ runner.temp }}/haste-function-packages
+
+      - name: Attest dev1 candidate packages only
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: ${{ runner.temp }}/haste-function-packages/*.zip

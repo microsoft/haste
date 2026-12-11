@@ -37,6 +37,11 @@ jobs:
         run: |
           az bicep build --file infra/main.bicep
           az bicep build-params --file infra/main.bicepparam --outfile "$RUNNER_TEMP/parameters.json"
+          HASTE_KEYLESS_APP_CUTOVER=true \
+          HASTE_ALLOW_MAIN_SHARED_KEY_ACCESS=false \
+          HASTE_ALLOW_FILE_SHARED_KEY_ACCESS=false \
+            az bicep build-params --file infra/main.bicepparam --outfile "$RUNNER_TEMP/keyless-parameters.json"
+          python -c 'import json, os; from pathlib import Path; p = Path(os.environ["RUNNER_TEMP"]); defaults = json.loads((p / "parameters.json").read_text())["parameters"]; cutover = json.loads((p / "keyless-parameters.json").read_text())["parameters"]; names = ("keylessAppCutover", "allowMainSharedKeyAccess", "allowFileSharedKeyAccess"); assert [defaults[n]["value"] for n in names] == [False, True, True]; assert [cutover[n]["value"] for n in names] == [True, False, False]'
       - name: Check shell syntax
         run: |
           bash -n .github/scripts/update_size_limits.sh

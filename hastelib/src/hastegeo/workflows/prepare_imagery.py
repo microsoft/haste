@@ -13,6 +13,7 @@ from string import Template
 
 import requests
 from hastegeo.core.config import Config
+from hastegeo.core.utils.blob import get_internal_blob_download_client
 from hastegeo.core.utils.downloader import ImageryDownloader
 from hastegeo.core.utils.gdal_security import harden_gdal
 from hastegeo.core.utils.imagery import ImageryUtils
@@ -686,13 +687,34 @@ class ImageryWorkflow:
     ):
         """Download the user-supplied gpkg to ``output_path``.
 
-        One-shot fetch (no streaming) — the response body is read fully
-        into memory, size-checked against ``max_bytes``, and written
-        atomically. Refuses to follow cross-host redirects (so an
-        allowlisted source can't bounce us to an internal host) and
-        bounds the in-memory load at ``max_bytes`` (so a hostile or
-        accidental multi-GB upload can't OOM the imageryprep container).
+        Owned uploads use the app's Blob credential. External sources retain
+        their URL credentials and cannot redirect to another host.
         """
+        blob_client = get_internal_blob_download_client(url)
+        if blob_client is not None:
+            if blob_client.get_blob_properties().size > max_bytes:
+                raise RuntimeError(
+                    "User-supplied building footprints exceed the max size "
+                    f"of {max_bytes} bytes."
+                )
+            try:
+                with open(output_path, "wb") as output:
+                    written = 0
+                    for chunk in blob_client.download_blob(
+                        timeout=timeout_seconds
+                    ).chunks():
+                        written += len(chunk)
+                        if written > max_bytes:
+                            raise RuntimeError(
+                                "User-supplied building footprints exceed "
+                                f"the max size of {max_bytes} bytes."
+                            )
+                        output.write(chunk)
+            except Exception:
+                if os.path.exists(output_path):
+                    os.unlink(output_path)
+                raise
+            return
         # Single-shot fetch — no streaming. ``allow_redirects=False`` so
         # an allowlisted source can't redirect to an internal host;
         # ``raise_for_status`` to fail loudly on 4xx/5xx; size check

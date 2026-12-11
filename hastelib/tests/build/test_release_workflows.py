@@ -166,9 +166,9 @@ class ReleaseWorkflowPolicyTests(unittest.TestCase):
         self.assertIn("func azure functionapp publish", deploy_script)
 
     def test_deploy_runner_is_pinned_for_the_microsoft_apt_repository(self):
-        workflow = (
-            REPO_ROOT / ".github/workflows/deploy-apps.yml"
-        ).read_text(encoding="utf-8")
+        workflow = (REPO_ROOT / ".github/workflows/deploy-apps.yml").read_text(
+            encoding="utf-8"
+        )
 
         self.assertIn("runs-on: ubuntu-24.04", workflow)
         self.assertNotIn("runs-on: ubuntu-latest", workflow)
@@ -185,25 +185,25 @@ class ReleaseWorkflowPolicyTests(unittest.TestCase):
         self.assertEqual(1, workflow.count("  workflow_dispatch:"))
         self.assertIn("github.event_name == 'workflow_dispatch'", attest)
         self.assertIn("github.ref != 'refs/heads/main'", attest)
+        self.assertIn("!inputs.candidate_dev1", attest)
         self.assertIn("github.event_name == 'push'", publish)
         self.assertIn("github.ref == 'refs/heads/main'", publish)
 
     def test_feature_branch_deploys_are_attested_and_dev_only(self):
-        workflow = (
-            REPO_ROOT / ".github/workflows/deploy-apps.yml"
-        ).read_text(encoding="utf-8")
+        workflow = (REPO_ROOT / ".github/workflows/deploy-apps.yml").read_text(
+            encoding="utf-8"
+        )
         packages = workflow.split(
             "      - name: Download tested Function App packages", 1
         )[1].split("      - name: Setup Node.js", 1)[0]
-        guard = workflow.split(
-            "      - name: Restrict branch deployments to development "
-            "environments",
-            1,
-        )[1].split("      - name: Download tested Function App packages", 1)[0]
-        self.assertIn('"dev1"', guard)
-        self.assertIn('"dev2"', guard)
-        self.assertIn("EXPECTED_REF: ${{ github.ref }}", packages)
-        self.assertIn('--source-ref "$EXPECTED_REF"', packages)
+        guard = workflow.split("      - name: Validate deployment source", 1)[
+            1
+        ].split("      - name: Download tested Function App packages", 1)[0]
+        self.assertIn("validate_function_package_run.py", guard)
+        self.assertIn("--check-source-only", guard)
+        self.assertIn("validate_function_package_run.py", packages)
+        self.assertIn('--source-ref "$GITHUB_REF"', packages)
+        self.assertIn('--source-digest "$EXPECTED_SHA"', packages)
         self.assertNotIn("--source-ref refs/heads/main", packages)
         self.assertNotIn("Require an approved pull request", workflow)
 

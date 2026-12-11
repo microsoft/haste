@@ -5,6 +5,7 @@ import json
 from hastegeo.core.config import Config
 
 from ..data_layer.unified import UnifiedDataLayer
+from ..utils.blob import unsigned_label_project_urls
 from ..utils.parallel import (
     configured_worker_count,
     parallel_map,
@@ -84,22 +85,15 @@ class MetadataProcessor:
             existing_metadata = None
 
         if existing_metadata:
-            combined_metadata = self._combine_metadata(
-                existing_metadata, metadata
-            )
-            self.storage.save(
-                identifier=key,
-                data=combined_metadata,
-                data_type=self.data_type,
-                data_format=data_format,
-            )
-        else:
-            self.storage.save(
-                identifier=key,
-                data=metadata,
-                data_type=self.data_type,
-                data_format=data_format,
-            )
+            metadata = self._combine_metadata(existing_metadata, metadata)
+        if self.data_type == "labels" and data_format == "json":
+            metadata = unsigned_label_project_urls(metadata)
+        self.storage.save(
+            identifier=key,
+            data=metadata,
+            data_type=self.data_type,
+            data_format=data_format,
+        )
 
     def load(self, key, data_format="json"):
         """

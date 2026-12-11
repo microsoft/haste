@@ -11,7 +11,7 @@ unavailable (the suite runs them in the conda/hatch env or Docker image).
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 try:
     from hastegeo.core.utils.downloader import ImageryDownloader
@@ -120,6 +120,43 @@ class TestDownloadImageryFromUrls(unittest.TestCase):
         )
         self.assertEqual(out, [])
         mock_get.assert_not_called()
+
+
+@unittest.skipUnless(_HAS_DEPS, "requires azure/boto3 SDKs")
+class TestPrivateBlobDownloads(unittest.TestCase):
+    def test_owned_uploads_use_authenticated_client(self) -> None:
+        client = MagicMock(blob_name="uploads/source.tif")
+        client.get_blob_properties.return_value.size = 4
+        client.download_blob.return_value.readall.return_value = b"TIFF"
+        url = "https://acct.blob.core.windows.net/data/uploads/source.tif"
+        with tempfile.TemporaryDirectory() as dst, patch(
+            "hastegeo.core.utils.downloader.get_internal_blob_download_client",
+            return_value=client,
+        ) as internal, patch(
+            "hastegeo.core.utils.downloader.BlobClient.from_blob_url"
+        ) as anonymous:
+            paths = ImageryDownloader("url").download_azure_blob_files(
+                [url], dst
+            )
+            with open(paths[0], "rb") as downloaded:
+                self.assertEqual(downloaded.read(), b"TIFF")
+        internal.assert_called_once_with(url)
+        anonymous.assert_not_called()
+
+    def test_external_blob_keeps_its_own_sas(self) -> None:
+        url = "https://provider.blob.core.windows.net/c/a.tif?sig=keep"
+        client = MagicMock(blob_name="a.tif")
+        client.get_blob_properties.return_value.size = 4
+        client.download_blob.return_value.readall.return_value = b"TIFF"
+        with tempfile.TemporaryDirectory() as dst, patch(
+            "hastegeo.core.utils.downloader.get_internal_blob_download_client",
+            return_value=None,
+        ), patch(
+            "hastegeo.core.utils.downloader.BlobClient.from_blob_url",
+            return_value=client,
+        ) as external:
+            ImageryDownloader("url").download_azure_blob_files([url], dst)
+        external.assert_called_once_with(url)
 
 
 if __name__ == "__main__":

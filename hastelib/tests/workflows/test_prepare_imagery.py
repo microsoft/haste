@@ -560,6 +560,54 @@ class TestProcessUserBuildingFootprintsStep(unittest.TestCase):
                 self.assertEqual(kwargs.get("timeout"), 30)
 
 
+class TestPrivateFootprintDownload(unittest.TestCase):
+    def test_owned_upload_streams_with_authenticated_client(self) -> None:
+        client = MagicMock()
+        client.get_blob_properties.return_value.size = 8
+        client.download_blob.return_value.chunks.return_value = [
+            b"GPKG",
+            b"data",
+        ]
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "hastegeo.workflows.prepare_imagery.get_internal_blob_download_client",
+            return_value=client,
+        ), patch("hastegeo.workflows.prepare_imagery.requests.get") as http:
+            path = os.path.join(tmp, "input.gpkg")
+            ImageryWorkflow()._download_user_footprints_to(
+                "https://acct.blob.core.windows.net/data/input.gpkg",
+                path,
+                max_bytes=8,
+                timeout_seconds=30,
+            )
+            with open(path, "rb") as downloaded:
+                self.assertEqual(downloaded.read(), b"GPKGdata")
+        client.download_blob.assert_called_once_with(timeout=30)
+        http.assert_not_called()
+
+    def test_owned_upload_rejects_declared_and_streamed_oversize(self) -> None:
+        for declared in (8, 4):
+            with self.subTest(declared=declared):
+                client = MagicMock()
+                client.get_blob_properties.return_value.size = declared
+                client.download_blob.return_value.chunks.return_value = [
+                    b"GPKG",
+                    b"extra",
+                ]
+                with tempfile.TemporaryDirectory() as tmp, patch(
+                    "hastegeo.workflows.prepare_imagery.get_internal_blob_download_client",
+                    return_value=client,
+                ):
+                    path = os.path.join(tmp, "input.gpkg")
+                    with self.assertRaisesRegex(RuntimeError, "max size"):
+                        ImageryWorkflow()._download_user_footprints_to(
+                            "https://acct.blob.core.windows.net/data/in.gpkg",
+                            path,
+                            max_bytes=4,
+                            timeout_seconds=30,
+                        )
+                    self.assertFalse(os.path.exists(path))
+
+
 class TestDetermineScaleRgbParams(unittest.TestCase):
     def test_planet_sources_enable_scaling(self):
         for source_type in ("planet_scope", "planet_skysat"):
