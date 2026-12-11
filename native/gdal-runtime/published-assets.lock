@@ -1,0 +1,8 @@
+# SHA-256 and filename of each currently published runtime wheel.
+# These public artifact checksums are not credentials.
+58784baafdf41ee2ed66169a0bec8d662ce3d83daca508f6436211913aa74629 fiona-1.10.1+haste.2-cp311-cp311-manylinux_2_28_x86_64.whl # pragma: allowlist secret
+28f8a9877cd7b70ea6dbca8b0e24d1f403e24a093efcbdc1b2a2582beb6440d1 gdal-3.13.3+haste.2-cp311-cp311-manylinux_2_28_x86_64.whl # pragma: allowlist secret
+655be08f6d769d949b6551145912de16069f7d319c1892a211306e81e9442746 haste_gdal_runtime-3.13.3+haste.2-py3-none-manylinux_2_28_x86_64.whl # pragma: allowlist secret
+0ea4a4def2f82af303a7bd296a6d948f7ef3326036a30b680cbbce601a4c4f60 pyogrio-0.13.0+haste.2-cp311-cp311-manylinux_2_28_x86_64.whl # pragma: allowlist secret
+74019031cdeb897ee4d4192f78ab97434e84acde83b7d29f5e3ebf0f3413663e pyproj-3.7.2+haste.2-cp311-cp311-manylinux_2_28_x86_64.whl # pragma: allowlist secret
+6a63ddd7a8383fbad8d3d726ca8e72ecc97d8baac7d5649e27849463cbe84418 rasterio-1.4.4+haste.2-cp311-cp311-manylinux_2_28_x86_64.whl # pragma: allowlist secret

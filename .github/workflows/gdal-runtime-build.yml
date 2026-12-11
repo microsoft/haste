@@ -20,6 +20,8 @@ on:
       - ".github/scripts/check_gdal_hardening.py"
       - ".github/scripts/tests/test_gdal_hardening_guard.py"
       - ".github/scripts/tests/test_deploy_network_access.py"
+      - ".github/scripts/check_published_runtime.py"
+      - ".github/scripts/tests/test_check_published_runtime.py"
       - "api/titilerfuncapi/**"
       - "hastelib/src/hastegeo/__init__.py"
       - "hastelib/src/hastegeo/core/processors/uploader.py"
@@ -43,6 +45,7 @@ on:
       - "api/hastefuncqueues/requirements.txt"
       - "api/titilerfuncapi/requirements.txt"
       - "docker/docker-compose.yml"
+      - "docker/common/**"
       - "docker/imageryprep/Dockerfile"
       - "docker/imageryprep/requirements.txt"
       - "docker/titiler/Dockerfile"
@@ -73,6 +76,8 @@ on:
       - ".github/scripts/check_gdal_hardening.py"
       - ".github/scripts/tests/test_gdal_hardening_guard.py"
       - ".github/scripts/tests/test_deploy_network_access.py"
+      - ".github/scripts/check_published_runtime.py"
+      - ".github/scripts/tests/test_check_published_runtime.py"
       - "api/titilerfuncapi/**"
       - "hastelib/src/hastegeo/__init__.py"
       - "hastelib/src/hastegeo/core/processors/uploader.py"
@@ -96,6 +101,7 @@ on:
       - "api/hastefuncqueues/requirements.txt"
       - "api/titilerfuncapi/requirements.txt"
       - "docker/docker-compose.yml"
+      - "docker/common/**"
       - "docker/imageryprep/Dockerfile"
       - "docker/imageryprep/requirements.txt"
       - "docker/titiler/Dockerfile"
@@ -118,18 +124,24 @@ jobs:
       contents: read
     steps:
       - name: Checkout source without persisted credentials
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
       - name: Run native runtime unit tests
         working-directory: native/gdal-runtime
         run: python -m unittest discover -s tests -v
+
+      - name: Verify published consumer wheels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/check_published_runtime.py
 
       - name: Check repository GDAL hardening configuration
         run: python .github/scripts/check_gdal_hardening.py
@@ -146,7 +158,7 @@ jobs:
       image: quay.io/pypa/manylinux_2_28_x86_64@sha256:1e102f2e9ed9b7fd8d64b29f798c76078c3fa8f14d34914d7a4045e39419d8e0
     steps:
       - name: Checkout source without persisted credentials
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -157,6 +169,11 @@ jobs:
         env:
           BUILD_ROOT: ${{ runner.temp }}/haste-gdal-runtime
         run: bash native/gdal-runtime/build.sh
+
+      - name: Run OpenSSL security regression tests
+        env:
+          BUILD_ROOT: ${{ runner.temp }}/haste-gdal-runtime
+        run: bash native/gdal-runtime/test_openssl_backports.sh
 
       - name: Validate the complete runtime release bundle
         env:
@@ -204,7 +221,7 @@ jobs:
             --build "$build"
 
       - name: Upload immutable build artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: haste-gdal-runtime-${{ github.sha }}
           path: ${{ runner.temp }}/haste-gdal-runtime/dist/*
@@ -212,7 +229,7 @@ jobs:
           retention-days: 7
 
       - name: Upload hash-locked smoke dependency wheels
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: haste-gdal-smoke-deps-${{ github.sha }}
           path: ${{ runner.temp }}/haste-gdal-runtime/smoke-wheels/*.whl
@@ -238,18 +255,18 @@ jobs:
     name: smoke-${{ matrix.name }}
     steps:
       - name: Checkout source without persisted credentials
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Download build wheels
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: haste-gdal-runtime-${{ github.sha }}
           path: ${{ runner.temp }}/haste-gdal-runtime/dist
 
       - name: Download hash-locked smoke dependencies
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: haste-gdal-smoke-deps-${{ github.sha }}
           path: ${{ runner.temp }}/haste-gdal-runtime/smoke-wheels
@@ -266,6 +283,12 @@ jobs:
             --mount "type=bind,source=$SMOKE_WHEEL_DIR,target=/smoke-wheels,readonly" \
             "$SMOKE_IMAGE" -ec '
               cd /tmp
+              if command -v sqlite3 >/dev/null 2>&1; then
+                echo "Base-image sqlite3: $(command -v sqlite3)"
+                sqlite3 --version
+              else
+                echo "Base-image sqlite3 is not on PATH"
+              fi
               python -m pip install \
                 --isolated \
                 --no-index \
@@ -282,7 +305,7 @@ jobs:
 
       - name: Download imageryprep test package
         if: matrix.name == 'imageryprep-python311'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: haste-function-packages-${{ github.sha }}
           path: ${{ runner.temp }}/haste-function-packages
@@ -321,12 +344,12 @@ jobs:
       PIP_INDEX_URL: ${{ secrets.PIP_INDEX_URL || 'https://pypi.org/simple' }}
     steps:
       - name: Checkout source without persisted credentials
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Download native runtime wheels
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: haste-gdal-runtime-${{ github.sha }}
           path: ${{ runner.temp }}/haste-gdal-runtime/dist
@@ -372,8 +395,23 @@ jobs:
             --wheel-dir "$RUNNER_TEMP/haste-gdal-runtime/dist" \
             --output-dir "$RUNNER_TEMP/haste-function-packages"
 
+      - name: Inventory SQLite CLI evidence in candidate archives
+        run: |
+          python native/gdal-runtime/inspect_sqlite_archives.py \
+            --directory "$RUNNER_TEMP/haste-gdal-runtime/dist" \
+            --directory "$RUNNER_TEMP/haste-function-packages" \
+            --output "$RUNNER_TEMP/sqlite-archive-evidence.json"
+
+      - name: Upload SQLite archive evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sqlite-archive-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/sqlite-archive-evidence.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload build-once Function App packages
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: haste-function-packages-${{ github.sha }}
           path: ${{ runner.temp }}/haste-function-packages/*
@@ -387,35 +425,129 @@ jobs:
       actions: read
       contents: read
     steps:
-      - name: Checkout scanner configuration
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Checkout candidate source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .grype.yaml
-          sparse-checkout-cone-mode: false
 
       - name: Download build inventory
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: haste-gdal-runtime-${{ github.sha }}
           path: ${{ runner.temp }}/haste-gdal-runtime/dist
 
-      - name: Scan the CycloneDX inventory for known vulnerabilities
-        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
+      - name: Capture unmodified CycloneDX scan
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: ${{ runner.temp }}/haste-gdal-runtime/dist/bom.cdx.json
-          fail-build: true
-          severity-cutoff: medium
+          grype-version: "v0.97.1"
+          fail-build: false
           add-cpes-if-none: true
-          output-format: table
+          output-format: json
+          output-file: ${{ runner.temp }}/candidate-baseline.json
+
+      - name: Validate evidence and enforce the candidate SBOM scan
+        env:
+          GRYPE_DB_AUTO_UPDATE: "false"
+        run: |
+          set -euo pipefail
+          python native/gdal-runtime/prepare_candidate_scan.py \
+            --artifact-dir "$RUNNER_TEMP/haste-gdal-runtime/dist" \
+            --output "$RUNNER_TEMP/candidate-grype.yaml"
+          grype="$RUNNER_TOOL_CACHE/grype/0.97.1/x64/grype"
+          test -x "$grype"
+          status=0
+          "$grype" -c "$RUNNER_TEMP/candidate-grype.yaml" \
+            --add-cpes-if-none --fail-on medium -o json \
+            --file "$RUNNER_TEMP/candidate-scan.json" \
+            "sbom:$RUNNER_TEMP/haste-gdal-runtime/dist/bom.cdx.json" || status=$?
+          python native/gdal-runtime/prepare_candidate_scan.py \
+            --compare-baseline "$RUNNER_TEMP/candidate-baseline.json" \
+            --compare-result "$RUNNER_TEMP/candidate-scan.json"
+          exit "$status"
+
+      - name: Upload candidate scan evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-scan-evidence-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/candidate-grype.yaml
+            ${{ runner.temp }}/candidate-baseline.json
+            ${{ runner.temp }}/candidate-scan.json
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Scan built wheel artifacts for known vulnerabilities
-        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
+        if: ${{ !cancelled() }}
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           path: ${{ runner.temp }}/haste-gdal-runtime/dist
           fail-build: true
           severity-cutoff: medium
           output-format: table
+
+  openssl-scan-proposal:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout candidate source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download candidate runtime bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: haste-gdal-runtime-${{ github.sha }}
+          path: ${{ runner.temp }}/haste-gdal-runtime/dist
+
+      - name: Capture unmodified SBOM scan for comparison
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          sbom: ${{ runner.temp }}/haste-gdal-runtime/dist/bom.cdx.json
+          grype-version: "v0.97.1"
+          fail-build: false
+          add-cpes-if-none: true
+          output-format: json
+          output-file: ${{ runner.temp }}/openssl-proposal-baseline.json
+
+      - name: Generate and test review-only proposal
+        env:
+          GRYPE_DB_AUTO_UPDATE: "false"
+        run: |
+          set -euo pipefail
+          python native/gdal-runtime/prepare_openssl_scan_proposal.py \
+            --artifact-dir "$RUNNER_TEMP/haste-gdal-runtime/dist" \
+            --output "$RUNNER_TEMP/openssl-proposal.yaml"
+          grype="$RUNNER_TOOL_CACHE/grype/0.97.1/x64/grype"
+          test -x "$grype"
+          status=0
+          "$grype" -c "$RUNNER_TEMP/openssl-proposal.yaml" \
+            --add-cpes-if-none --fail-on medium -o json \
+            --file "$RUNNER_TEMP/openssl-proposal-scan.json" \
+            "sbom:$RUNNER_TEMP/haste-gdal-runtime/dist/bom.cdx.json" || status=$?
+          if [[ "$status" != "2" ]]; then
+            echo "::error::SQLite must remain a blocking finding; Grype exited $status."
+            exit 1
+          fi
+          python native/gdal-runtime/prepare_openssl_scan_proposal.py \
+            --compare-baseline "$RUNNER_TEMP/openssl-proposal-baseline.json" \
+            --compare-proposal "$RUNNER_TEMP/openssl-proposal-scan.json"
+
+      - name: Upload review-only proposal and scan evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openssl-scan-proposal-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/openssl-proposal.yaml
+            ${{ runner.temp }}/openssl-proposal-baseline.json
+            ${{ runner.temp }}/openssl-proposal-scan.json
+          if-no-files-found: error
+          retention-days: 7
 
   training-base-smoke:
     needs: build
@@ -427,18 +559,18 @@ jobs:
       PIP_INDEX_URL: ${{ secrets.PIP_INDEX_URL || 'https://pypi.org/simple' }}
     steps:
       - name: Checkout source without persisted credentials
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Download build wheels
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: haste-gdal-runtime-${{ github.sha }}
           path: ${{ runner.temp }}/haste-gdal-runtime/dist
 
       - name: Download hash-locked smoke dependencies
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: haste-gdal-smoke-deps-${{ github.sha }}
           path: ${{ runner.temp }}/haste-gdal-runtime/smoke-wheels
@@ -449,7 +581,8 @@ jobs:
           TRAINING_ENV: ${{ runner.temp }}/haste-gdal-runtime/training-env.yml
         run: |
           python .github/scripts/prepare_training_runtime_env.py \
-            docker/training/env/env.yml "$WHEEL_DIR" "$TRAINING_ENV"
+            docker/training/env/env.yml "$WHEEL_DIR" "$TRAINING_ENV" \
+            --candidate-build "$(python native/gdal-runtime/fetch_sources.py --print-build)"
 
       - name: Smoke-test the full Python 3.11 training environment
         env:
@@ -470,6 +603,12 @@ jobs:
             --env WHEEL_DIR \
             mcr.microsoft.com/azureml/curated/minimal-py312-cuda12.4-inference@sha256:171ee0f9b43d2295c0266c55b2974d1ab300ca2dbec081bdd0fb2604f75644b3 \
             -ec '
+              if command -v sqlite3 >/dev/null 2>&1; then
+                echo "Training base-image sqlite3: $(command -v sqlite3)"
+                sqlite3 --version
+              else
+                echo "Training base-image sqlite3 is not on PATH"
+              fi
               apt-get update
               apt-get install -y --no-install-recommends libgl1-mesa-glx
               /opt/miniconda/bin/conda env create --yes \
@@ -503,16 +642,22 @@ jobs:
       - training-base-smoke
     if: >-
       github.repository == 'microsoft/haste' &&
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/main'
+      (
+        (github.event_name == 'push' &&
+         github.ref == 'refs/heads/main') ||
+        (github.event_name == 'workflow_dispatch' &&
+         github.ref != 'refs/heads/main')
+      )
     runs-on: ubuntu-latest
     permissions:
       attestations: write
       contents: read
       id-token: write
     steps:
+      # Manual feature-branch runs create provenance for dev deployments only.
+      # The publisher below remains restricted to pushes on main.
       - name: Download verified runtime artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: haste-gdal-runtime-${{ github.sha }}
           path: ${{ runner.temp }}/haste-gdal-runtime/dist
@@ -529,7 +674,7 @@ jobs:
           sbom-path: ${{ runner.temp }}/haste-gdal-runtime/dist/bom.cdx.json
 
       - name: Download build-once Function App packages
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: haste-function-packages-${{ github.sha }}
           path: ${{ runner.temp }}/haste-function-packages
@@ -545,12 +690,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout source without persisted credentials
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
@@ -579,17 +724,17 @@ jobs:
       contents: write
     steps:
       - name: Checkout trusted publisher source
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
       - name: Download the attested runtime bundle
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: haste-gdal-runtime-${{ github.sha }}
           path: ${{ runner.temp }}/haste-gdal-runtime/release

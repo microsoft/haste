@@ -21,9 +21,9 @@ ALLOWED_HOST_DESCRIPTION = (
     "or Source Cooperative (*.source.coop)"
 )
 
-# Building-footprint URLs additionally permit the host of the configured
-# local upload endpoint (read from ``BLOB_ACCOUNT_URL``) so the URLs
-# returned by the chunked file uploader work end-to-end in local dev.
+# Uploaded imagery and footprints permit the exact configured upload
+# endpoint (read from ``BLOB_ACCOUNT_URL``). Footprints additionally retain
+# an explicitly opted-in fallback for conventional local hosts.
 # When ``BLOB_ACCOUNT_URL`` is unset, local hosts (azurite/localhost/
 # 127.0.0.1) are rejected by default — operators must explicitly opt in
 # via ``HASTE_ALLOW_LOCAL_FOOTPRINT_HOSTS=1`` to allow them. This is a
@@ -39,9 +39,9 @@ _AZURITE_DEV_HOSTS = ("azurite", "localhost", "127.0.0.1")
 def validate_imagery_url(url: str) -> str:
     """Validate a remote imagery URL against the allowlist of permitted hosts.
 
-    Returns a string identifying the source type ('azureblobstorage' or
-    'awss3'). Raises ValueError if the URL is malformed or the host is not
-    on the allowlist — callers must treat this as a hard rejection.
+    Returns the source type, including 'localupload' for the configured
+    upload endpoint. Raises ValueError if the URL is malformed or the host
+    is not on the allowlist — callers must treat this as a hard rejection.
     """
     parsed = urlparse(url)
     if parsed.scheme not in ("https", "http"):
@@ -69,6 +69,15 @@ def validate_imagery_url(url: str) -> str:
     # so allowlisting it does not meaningfully widen SSRF exposure.
     if host == "data.source.coop" or host.endswith(".source.coop"):
         return "sourcecoop"
+
+    endpoint = _parse_local_upload_endpoint()
+    if (
+        endpoint is not None
+        and (parsed.scheme, host.lower(), parsed.port) == endpoint
+        and parsed.username is None
+        and parsed.password is None
+    ):
+        return "localupload"
 
     raise ValueError(
         f"URL host {host!r} is not on the allowlist of permitted imagery sources"

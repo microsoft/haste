@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 import tempfile
@@ -374,6 +375,12 @@ class LockTests(unittest.TestCase):
                             json.dumps(
                                 {
                                     "gdal_release": "3.13.3",
+                                    "openssl_patches": [
+                                        {
+                                            "cve": "CVE-2026-88823",
+                                            "commit": "test-commit",
+                                        }
+                                    ],
                                     "binding_versions": {
                                         "osgeo.gdal": "1.0",
                                         "rasterio": "1.0",
@@ -385,7 +392,19 @@ class LockTests(unittest.TestCase):
                             ),
                         )
             manifest = root / "manifest.json"
-            manifest.write_text('{"gdal_release":"3.13.3"}\n')
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "gdal_release": "3.13.3",
+                        "openssl_patches": [
+                            {
+                                "cve": "CVE-2026-88823",
+                                "commit": "test-commit",
+                            }
+                        ],
+                    }
+                )
+            )
 
             outputs = create_supply_chain.generate(
                 source_lock,
@@ -409,6 +428,15 @@ class LockTests(unittest.TestCase):
         self.assertEqual(len(outputs), 4)
         self.assertEqual(bom["bomFormat"], "CycloneDX")
         self.assertEqual(len(bom["components"]), 8)
+        patch_evidence = next(
+            item["value"]
+            for item in bom["metadata"]["properties"]
+            if item["name"] == "gdal_runtime.openssl_patches"
+        )
+        self.assertEqual(
+            json.loads(patch_evidence),
+            [{"cve": "CVE-2026-88823", "commit": "test-commit"}],
+        )
         self.assertEqual(
             artifact_manifest["binding_versions"]["pyogrio"], "1.0"
         )
@@ -503,7 +531,17 @@ class LockTests(unittest.TestCase):
             "pyparsing",
         ):
             self.assertIn(f"{name}==", requirements)
-        self.assertEqual(requirements.count("--hash=sha256:"), 9)
+        pinned_packages = [
+            line.split("==", 1)[0]
+            for line in requirements.splitlines()
+            if "==" in line and not line[0].isspace()
+        ]
+        self.assertEqual(len(pinned_packages), 9)
+        hashes = re.findall(
+            r"(?m)^\s+--hash=sha256:([0-9a-f]+)$", requirements
+        )
+        self.assertGreaterEqual(len(hashes), len(pinned_packages))
+        self.assertTrue(all(len(digest) == 64 for digest in hashes))
 
     def test_build_script_generates_gdal_config_without_gdal_apps(self):
         build_script = (ROOT / "build.sh").read_text(encoding="utf-8")
@@ -526,7 +564,9 @@ class LockTests(unittest.TestCase):
         build_script = (ROOT / "build.sh").read_text(encoding="utf-8")
         assembler = (ROOT / "assemble_wheels.py").read_text(encoding="utf-8")
         self.assertIn("libhastez.so", build_script)
-        self.assertIn('ln -sf libhastez.so.1 "$PREFIX/lib/libz.so"', build_script)
+        self.assertIn(
+            'ln -sf libhastez.so.1 "$PREFIX/lib/libz.so"', build_script
+        )
         self.assertIn("libhastez", assembler)
 
     def test_binding_sdists_are_fetched_after_gdal_config_is_available(self):

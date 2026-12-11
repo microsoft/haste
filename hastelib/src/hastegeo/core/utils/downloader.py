@@ -55,7 +55,7 @@ class ImageryDownloader:
             for url in urls:
                 try:
                     url_type = self._validate_url(url)
-                    if url_type == "azureblobstorage":
+                    if url_type in ("azureblobstorage", "localupload"):
                         azure_urls.append(url)
                     elif url_type == "awss3":
                         aws_urls.append(url)
