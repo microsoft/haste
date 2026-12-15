@@ -81,3 +81,16 @@ def test_batch_lookup_failure_is_not_treated_as_missing_work(runner) -> None:
         runner.add_task("training", "task")
     runner.batch_cluster.select_pool.assert_not_called()
     runner.batch_cluster.add_task.assert_not_called()
+
+
+def test_submission_lookup_finds_all_routed_tasks(runner) -> None:
+    def lookup(job_id: str, task_id: str) -> object:
+        if job_id in {"training-pool-a", "training-pool-b"}:
+            return object()
+        raise _batch_error("TaskNotFound", 404)
+
+    runner.batch_cluster.batch_client.task.get.side_effect = lookup
+    assert runner.find_submission_jobs("training", "task") == [
+        "training-pool-a",
+        "training-pool-b",
+    ]

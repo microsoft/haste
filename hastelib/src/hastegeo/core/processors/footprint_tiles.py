@@ -133,6 +133,8 @@ def request_preparation(
     image_layer: ImageLayer,
     force: bool = False,
     config: Optional[Config] = None,
+    *,
+    request_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Decide whether to enqueue a tiling job, and do it if so.
 
@@ -182,6 +184,20 @@ def request_preparation(
         }
 
     if in_flight:
+        if (
+            request_id
+            and image_layer.footprintTilesRequestId == request_id
+            and image_layer.footprintTilesStatus == statuses.PENDING.value
+            and image_layer.footprintTilesJob is None
+        ):
+            enqueue_footprint_tiles(
+                project_id=image_layer.projectId,
+                image_layer_id=image_layer.imageLayerId,
+                force=force,
+                request_id=request_id,
+                config=config,
+            )
+            return _state(True)
         # Force is not cancellation. Duplicates must keep the active job,
         # even while a forced rebuild still has the old archive available.
         return _state(False)
@@ -200,7 +216,9 @@ def request_preparation(
             _save_tiles(metadata, image_layer)
         return _state(False)
 
-    _initialize_request(image_layer, MetadataUtils.generate_id(), config)
+    _initialize_request(
+        image_layer, request_id or MetadataUtils.generate_id(), config
+    )
     _save_tiles(metadata, image_layer)
     try:
         enqueue_footprint_tiles(

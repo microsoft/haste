@@ -15,6 +15,7 @@ from ..models.projects import (
 from ..models.training import ExperimentConfig
 from ..runners.base import TaskMissingError
 from ..runners.deferred_cleanup import DeferredCleanupRunner
+from ..runners.submission import TaskSubmissionPendingError
 from ..runners.unified_runner import UnifiedRunner
 from ..utils.data import convert_json_to_geojson
 from ..utils.logs import Logger
@@ -102,8 +103,6 @@ class JobQueueProcessor:
                 baseline = self._commit(workload, baseline, output, cleanup)
                 if baseline is None:
                     return
-                if workload == Workload.IMAGERY:
-                    prepare_footprint_tiles(output, config=self.config)
             turn = self.repository.turn(baseline, workload)
             if turn.cleanup:
                 renewal.check()
@@ -202,7 +201,21 @@ class JobQueueProcessor:
             baseline.get(workflow.status)
             == self.config.get_status_types().CANCELLED.value
         ):
-            return self._cancel(workload, record)
+            return self._cancel(
+                workload,
+                record,
+                submission_pending=self.repository.turn(
+                    baseline, workload
+                ).submission_pending,
+            )
+        resolved = None
+        if (
+            self.config.runner_type == "azure_batch"
+            and baseline.get(workflow.status)
+            == self.config.get_status_types().PENDING.value
+            and self.repository.turn(baseline, workload).submission_pending
+        ):
+            resolved = self._resolve_submission(workload, baseline)
         if workload == Workload.IMAGERY:
             processor = ImageryPostProcessor(record, config=self.config)
         else:
@@ -281,13 +294,40 @@ class JobQueueProcessor:
                         ExperimentConfig.model_validate(experiment),
                         config=self.config,
                     )
-        deferred = DeferredCleanupRunner(processor.runner)
+
+        def mark_submission() -> None:
+            if not self.repository.mark_submission_started(workload, baseline):
+                raise RuntimeError("Submission claim is no longer owned")
+
+        before_add = (
+            mark_submission
+            if self.config.runner_type == "azure_batch"
+            and resolved is None
+            and baseline.get(workflow.status)
+            == self.config.get_status_types().PENDING.value
+            else None
+        )
+        deferred = DeferredCleanupRunner(
+            processor.runner, before_add=before_add, resolved=resolved
+        )
         processor.runner = deferred
         output = (
             processor.process_zip()
             if workload == Workload.ZIP
             else processor.process()
         )
+        if resolved is not None and deferred.submitted is None:
+            raise TaskSubmissionPendingError(
+                "Recovered submission needs metadata reconciliation"
+            )
+        if (
+            resolved is not None or deferred.submitted is not None
+        ) and getattr(
+            output, workflow.status
+        ) == self.config.get_status_types().FAILED.value:
+            raise TaskSubmissionPendingError(
+                "Accepted submission needs metadata reconciliation"
+            )
         if (
             workload == Workload.IMAGERY
             and output.status == self.config.get_status_types().COMPLETED.value
@@ -335,17 +375,35 @@ class JobQueueProcessor:
         return workflow.model.model_validate(values), []
 
     def _cancel(
-        self, workload: Workload, record: JobRecord
+        self,
+        workload: Workload,
+        record: JobRecord,
+        *,
+        submission_pending: bool = False,
     ) -> tuple[JobRecord, list[TaskIdentity]]:
         values = record.model_dump(mode="json")
         job = current_job(values, workload)
         identity = TaskIdentity(job_id=job["jobId"], task_id=job["taskId"])
         runner = self._runner(workload)
-        stopped = runner.cancel_task(identity.job_id, identity.task_id)
+        jobs = (
+            runner.find_submission_jobs(identity.job_id, identity.task_id)
+            if submission_pending
+            else [identity.job_id]
+        )
+        if not jobs:
+            raise TaskSubmissionPendingError(
+                "Batch submission remains unconfirmed; cancellation pending"
+            )
+        terminal = None
+        terminal_job = None
+        for job_id in jobs:
+            stopped = runner.cancel_task(job_id, identity.task_id)
+            if stopped is False and terminal is None:
+                terminal = runner.get_task_status(job_id, identity.task_id)
+                terminal_job = job_id
+        job["jobId"] = terminal_job or jobs[0]
         job["status"] = (
-            runner.get_task_status(identity.job_id, identity.task_id)
-            if stopped is False
-            else self.config.get_status_types().CANCELLED.value
+            terminal or self.config.get_status_types().CANCELLED.value
         )
         job["completedDate"] = MetadataUtils.get_timestamp()
         if workload == Workload.TRAINING:
@@ -357,11 +415,28 @@ class JobQueueProcessor:
             values.get(workflow.message),
             (
                 f"Task already reached {job['status']} before cancellation"
-                if stopped is False
+                if terminal is not None
                 else "Task cancelled"
             ),
         )
-        return workflow.model.model_validate(values), [identity]
+        return workflow.model.model_validate(values), [
+            TaskIdentity(job_id=job_id, task_id=identity.task_id)
+            for job_id in jobs
+        ]
+
+    def _resolve_submission(
+        self, workload: Workload, baseline: dict
+    ) -> tuple[str, str, str]:
+        job = current_job(baseline, workload)
+        runner = self._runner(workload)
+        jobs = runner.find_submission_jobs(job["jobId"], job["taskId"])
+        if not jobs:
+            raise TaskSubmissionPendingError(
+                "Batch submission remains unconfirmed; reconciliation pending"
+            )
+        if len(jobs) != 1:
+            raise RuntimeError("Multiple Batch jobs contain the same task")
+        return job["jobId"], job["taskId"], jobs[0]
 
     def _complete_imagery(self, output: ImageLayer) -> None:
         label_id = MetadataUtils.generate_deterministic_id(
@@ -408,6 +483,14 @@ class JobQueueProcessor:
     def _perform_action(
         self, data: dict, action: str, request_id: str
     ) -> None:
+        if action == "footprints":
+            prepare_footprint_tiles(
+                ImageLayer.model_validate(data),
+                config=self.config,
+                request_id=request_id,
+                raise_on_failure=True,
+            )
+            return
         model = Model.model_validate(
             self.repository.processor(
                 Workload.TRAINING, data["projectId"]

@@ -188,6 +188,40 @@ def test_cleanup_only_runs_after_the_terminal_metadata_commit(
     assert state.repository.turn(load(state), Workload.TRAINING).cleanup == []
 
 
+def test_imagery_footprint_handoff_survives_failed_delivery(
+    state, mocker
+) -> None:
+    message = accepted(state, Workload.IMAGERY)
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+
+    def complete(workload, baseline):
+        output = output_for(baseline, workload, "Processed")
+        output.buildingFootprintsUrl = "https://example.test/footprints.gpkg"
+        return output, []
+
+    mocker.patch.object(processor, "_process_current", side_effect=complete)
+    handoff = mocker.patch(
+        "hastegeo.core.processors.job_queue.prepare_footprint_tiles",
+        side_effect=[RuntimeError("delivery interrupted"), None],
+    )
+    processor.process(Workload.IMAGERY, message)
+    saved = load(state, Workload.IMAGERY)
+    assert saved["status"] == "Processed"
+    assert (
+        "footprints" in state.repository.turn(saved, Workload.IMAGERY).actions
+    )
+
+    state.now.value += 31
+    processor.process(Workload.IMAGERY, saved)
+    assert handoff.call_count == 2
+    assert (
+        state.repository.turn(
+            load(state, Workload.IMAGERY), Workload.IMAGERY
+        ).actions
+        == {}
+    )
+
+
 def test_cancellation_during_a_poll_prevents_late_cleanup_and_completion(
     state, mocker
 ) -> None:
@@ -401,6 +435,215 @@ def test_cancel_invocation_stops_persisted_identity_not_stale_payload(
     )
     assert load(state)["status"] == "Cancelled"
     assert load(state)["trainingJob"]["status"] == "Cancelled"
+
+
+def test_batch_cancel_waits_for_uncertain_routed_submission(
+    state, mocker
+) -> None:
+    state.config.runner_type = "azure_batch"
+    message = accepted(state)
+    baseline = state.repository.claim(Workload.TRAINING, message)
+    assert state.repository.mark_submission_started(
+        Workload.TRAINING, baseline
+    )
+    cancelled = state.repository.begin(
+        Workload.TRAINING, Model.model_validate(message), cancel=True
+    )
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    runner = mocker.Mock()
+    runner.find_submission_jobs.side_effect = [[], ["routed-job"]]
+    runner.cancel_task.return_value = True
+    mocker.patch.object(processor, "_runner", return_value=runner)
+
+    processor.process(Workload.TRAINING, cancelled.model_dump(mode="json"))
+    pending = load(state)
+    assert pending["status"] == "Cancelled"
+    assert pending["trainingJob"]["status"] == "Queued"
+    assert state.repository.needs_cancellation(pending, Workload.TRAINING)
+    runner.cancel_task.assert_not_called()
+
+    state.now.value += 31
+    processor.process(Workload.TRAINING, pending)
+    saved = load(state)
+    assert saved["trainingJob"]["jobId"] == "routed-job"
+    assert saved["trainingJob"]["status"] == "Cancelled"
+    runner.cancel_task.assert_called_once_with(
+        "routed-job", message["trainingJob"]["taskId"]
+    )
+    assert not state.repository.needs_cancellation(saved, Workload.TRAINING)
+
+
+def test_batch_submission_cannot_start_after_cancel_fences_claim(
+    state,
+) -> None:
+    state.config.runner_type = "azure_batch"
+    message = accepted(state)
+    baseline = state.repository.claim(Workload.TRAINING, message)
+    state.repository.begin(
+        Workload.TRAINING, Model.model_validate(message), cancel=True
+    )
+    assert not state.repository.mark_submission_started(
+        Workload.TRAINING, baseline
+    )
+
+
+def test_batch_cancel_stops_all_matching_routed_tasks(state, mocker) -> None:
+    state.config.runner_type = "azure_batch"
+    message = accepted(state)
+    baseline = state.repository.claim(Workload.TRAINING, message)
+    assert state.repository.mark_submission_started(
+        Workload.TRAINING, baseline
+    )
+    cancelled = state.repository.begin(
+        Workload.TRAINING, Model.model_validate(message), cancel=True
+    )
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    runner = mocker.Mock()
+    runner.find_submission_jobs.return_value = ["pool-a-job", "pool-b-job"]
+    runner.cancel_task.return_value = True
+    mocker.patch.object(processor, "_runner", return_value=runner)
+
+    processor.process(Workload.TRAINING, cancelled.model_dump(mode="json"))
+
+    assert runner.cancel_task.call_args_list == [
+        mocker.call("pool-a-job", message["trainingJob"]["taskId"]),
+        mocker.call("pool-b-job", message["trainingJob"]["taskId"]),
+    ]
+    assert runner.cleanup_task.call_count == 2
+    assert load(state)["trainingJob"]["status"] == "Cancelled"
+
+
+def test_batch_cancel_during_submission_finds_the_routed_task(
+    state, mocker
+) -> None:
+    state.config.runner_type = "azure_batch"
+    save_training_inputs(state)
+    message = accepted(state)
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    runner = mocker.Mock(config=state.config)
+    runner.find_submission_jobs.side_effect = [[], ["routed-job"]]
+    runner.cancel_task.return_value = True
+    mocker.patch.object(processor, "_runner", return_value=runner)
+    training = SimpleNamespace(runner=runner)
+    mocker.patch(
+        "hastegeo.core.processors.job_queue.TrainPostprocessor",
+        return_value=training,
+    )
+
+    def submit_then_cancel(job_id, task_id):
+        assert state.repository.turn(
+            load(state), Workload.TRAINING
+        ).submission_pending
+        state.repository.begin(
+            Workload.TRAINING, Model.model_validate(message), cancel=True
+        )
+        return "routed-job", task_id
+
+    runner.add_task.side_effect = submit_then_cancel
+
+    def process_training():
+        job_id, task_id = training.runner.add_task(
+            message["trainingJob"]["jobId"], message["trainingJob"]["taskId"]
+        )
+        output = output_for(message, Workload.TRAINING, "InProgress")
+        output.trainingJob.jobId = job_id
+        output.trainingJob.taskId = task_id
+        return output
+
+    training.process = process_training
+    processor.process(Workload.TRAINING, message)
+    cancelled = load(state)
+    assert cancelled["status"] == "Cancelled"
+    assert state.repository.turn(
+        cancelled, Workload.TRAINING
+    ).submission_pending
+
+    processor.process(Workload.TRAINING, cancelled)
+    assert load(state)["trainingJob"]["status"] == "Queued"
+    runner.cancel_task.assert_not_called()
+    state.now.value += 31
+    processor.process(Workload.TRAINING, cancelled)
+    runner.cancel_task.assert_called_once_with(
+        "routed-job", message["trainingJob"]["taskId"]
+    )
+    assert load(state)["trainingJob"]["status"] == "Cancelled"
+    runner.add_task.assert_called_once()
+
+
+def test_ambiguous_batch_submission_is_not_replayed_as_new_work(
+    state, mocker
+) -> None:
+    state.config.runner_type = "azure_batch"
+    save_training_inputs(state)
+    message = accepted(state)
+    baseline = state.repository.claim(Workload.TRAINING, message)
+    assert state.repository.mark_submission_started(
+        Workload.TRAINING, baseline
+    )
+    state.repository.release(Workload.TRAINING, baseline)
+    state.now.value += 31
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    runner = mocker.Mock(config=state.config)
+    runner.find_submission_jobs.side_effect = [[], ["routed-job"]]
+    mocker.patch.object(processor, "_runner", return_value=runner)
+    training = SimpleNamespace(runner=runner)
+    mocker.patch(
+        "hastegeo.core.processors.job_queue.TrainPostprocessor",
+        return_value=training,
+    )
+
+    def process_training():
+        job_id, _ = training.runner.add_task(
+            message["trainingJob"]["jobId"], message["trainingJob"]["taskId"]
+        )
+        output = output_for(message, Workload.TRAINING, "InProgress")
+        output.trainingJob.jobId = job_id
+        output.trainDate = "reconstructed"
+        return output
+
+    training.process = process_training
+
+    processor.process(Workload.TRAINING, message)
+    assert load(state)["status"] == "Queued"
+    runner.add_task.assert_not_called()
+    state.now.value += 31
+    processor.process(Workload.TRAINING, message)
+    assert load(state)["status"] == "InProgress"
+    assert load(state)["trainingJob"]["jobId"] == "routed-job"
+    assert load(state)["trainDate"] == "reconstructed"
+    runner.add_task.assert_not_called()
+
+
+def test_post_submission_failure_keeps_batch_acceptance_unresolved(
+    state, mocker
+) -> None:
+    state.config.runner_type = "azure_batch"
+    save_training_inputs(state)
+    message = accepted(state)
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    runner = mocker.Mock(config=state.config)
+    runner.add_task.return_value = (
+        "routed-job",
+        message["trainingJob"]["taskId"],
+    )
+    training = SimpleNamespace(runner=runner)
+    mocker.patch(
+        "hastegeo.core.processors.job_queue.TrainPostprocessor",
+        return_value=training,
+    )
+
+    def process_training():
+        training.runner.add_task(
+            message["trainingJob"]["jobId"], message["trainingJob"]["taskId"]
+        )
+        return output_for(message, Workload.TRAINING, "Failed")
+
+    training.process = process_training
+    processor.process(Workload.TRAINING, message)
+
+    current = load(state)
+    assert current["status"] == "Queued"
+    assert state.repository.turn(current, Workload.TRAINING).submission_pending
 
 
 def test_cancel_failure_keeps_the_intent_and_retries_actual_stop(

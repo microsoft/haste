@@ -114,6 +114,144 @@ def test_concurrent_first_submissions_replay_one_pending_identity(
     assert len({item.trainingJob.taskId for item in results}) == 1
 
 
+def test_inference_submission_preserves_newer_prediction_history(
+    state,
+) -> None:
+    metadata = state.repository.processor(Workload.INFERENCE, "project")
+    incoming = record(Workload.INFERENCE)
+    metadata.save("model", incoming.model_dump(mode="json"))
+    history = [{"version": 1, "gpkgUrl": "https://example.test/edit.gpkg"}]
+    metadata.save(
+        "model", {"editedPredictions": history, "inferenceStatus": "Processed"}
+    )
+
+    state.repository.begin(Workload.INFERENCE, incoming)
+
+    assert load(state, Workload.INFERENCE)["editedPredictions"] == history
+
+
+@pytest.mark.parametrize("workload", list(Workload))
+def test_new_request_replaces_stale_pending_identity(
+    state, workload: Workload
+) -> None:
+    old = accepted(state, workload)
+    old[WORKFLOWS[workload].status] = "Failed"
+    state.repository.processor(workload, "project").save(
+        old[WORKFLOWS[workload].key], old
+    )
+
+    new = state.repository.begin(
+        workload, WORKFLOWS[workload].model.model_validate(old)
+    ).model_dump(mode="json")
+
+    assert attempt_id(new, workload) != attempt_id(old, workload)
+
+
+@pytest.mark.parametrize("workload", list(Workload))
+def test_new_record_does_not_trust_caller_task_identity(
+    state, workload: Workload
+) -> None:
+    incoming = record(workload).model_dump(mode="json")
+    ensure_pending_identity(incoming, workload, state.config)
+    supplied = attempt_id(incoming, workload)
+
+    saved = state.repository.begin(
+        workload, WORKFLOWS[workload].model.model_validate(incoming)
+    ).model_dump(mode="json")
+
+    assert attempt_id(saved, workload) != supplied
+
+
+@pytest.mark.parametrize("workload", [Workload.INFERENCE, Workload.ZIP])
+def test_new_record_ignores_unidentified_job_history(
+    state, workload: Workload
+) -> None:
+    incoming = record(workload).model_dump(mode="json")
+    workflow = WORKFLOWS[workload]
+    incoming[workflow.job] = [{"jobId": "supplied", "taskId": None}]
+    incoming[workflow.current_task] = None
+
+    saved = state.repository.begin(
+        workload, workflow.model.model_validate(incoming)
+    ).model_dump(mode="json")
+
+    assert current_job(saved, workload)["jobId"] != "supplied"
+    assert attempt_id(saved, workload)
+
+
+@pytest.mark.parametrize("workload", [Workload.TRAINING, Workload.EMBEDDING])
+def test_legacy_queued_retry_replaces_terminal_task_identity(
+    state, workload: Workload
+) -> None:
+    old = legacy(state, workload, "Queued", "Failed")
+    claimed = state.repository.claim(workload, old)
+
+    assert claimed is not None
+    assert attempt_id(claimed, workload) != attempt_id(old, workload)
+    assert current_job(claimed, workload)["status"] == "Queued"
+
+
+def test_legacy_batch_queued_identity_is_treated_as_unconfirmed(state) -> None:
+    state.config.runner_type = "azure_batch"
+    old = legacy(state, Workload.TRAINING, "Queued", "Queued")
+
+    claimed = state.repository.claim(Workload.TRAINING, old)
+
+    assert state.repository.turn(claimed, Workload.TRAINING).submission_pending
+
+
+def test_legacy_batch_record_without_identity_can_start(state) -> None:
+    state.config.runner_type = "azure_batch"
+    old = record(Workload.TRAINING).model_dump(mode="json")
+    state.repository.processor(Workload.TRAINING, "project").save("model", old)
+
+    claimed = state.repository.claim(Workload.TRAINING, old)
+
+    assert not state.repository.turn(
+        claimed, Workload.TRAINING
+    ).submission_pending
+    assert state.repository.mark_submission_started(Workload.TRAINING, claimed)
+
+
+def test_old_runtime_without_submission_marker_is_conservative(state) -> None:
+    state.config.runner_type = "azure_batch"
+    message = accepted(state)
+    stored = load(state)
+    stored[RUNTIME_KEY]["training"].pop("submission_pending")
+    state.repository.processor(Workload.TRAINING, "project").mutate(
+        "model", lambda _: stored
+    )
+
+    state.repository.begin(
+        Workload.TRAINING, Model.model_validate(message), cancel=True
+    )
+
+    assert state.repository.turn(
+        load(state), Workload.TRAINING
+    ).submission_pending
+
+
+def test_legacy_retry_with_stale_runtime_keeps_owed_cleanup(state) -> None:
+    accepted(state)
+    old = load(state)
+    old["status"] = "Queued"
+    old["trainingJob"]["status"] = "Failed"
+    old[RUNTIME_KEY]["training"]["cleanup"] = [
+        {"job_id": "job", "task_id": old["trainingJob"]["taskId"]}
+    ]
+    state.repository.processor(Workload.TRAINING, "project").save("model", old)
+
+    claimed = state.repository.claim(Workload.TRAINING, old)
+
+    assert attempt_id(claimed, Workload.TRAINING) != attempt_id(
+        old, Workload.TRAINING
+    )
+    assert [
+        item.task_id
+        for item in state.repository.turn(claimed, Workload.TRAINING).cleanup
+    ] == [old["trainingJob"]["taskId"]]
+
+
 @pytest.mark.parametrize("workload", list(Workload))
 def test_stale_runtime_updates_preserve_user_edits(
     state, workload: Workload
@@ -614,6 +752,10 @@ def test_runtime_left_for_an_older_attempt_does_not_fence_the_current(
     )
     assert committed is not None
     assert committed["status"] == "Processed"
+    assert [
+        item.task_id
+        for item in state.repository.turn(committed, Workload.TRAINING).cleanup
+    ] == [replaced]
 
 
 def test_follow_ons_left_for_an_older_attempt_are_not_replayed(state) -> None:

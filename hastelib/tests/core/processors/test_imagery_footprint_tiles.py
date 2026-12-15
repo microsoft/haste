@@ -142,6 +142,49 @@ class TestImageryHandoff(FootprintTestCase):
             )
         self.queue.put_message.assert_not_called()
 
+    def test_interrupted_handoff_republishes_same_pending_request(
+        self,
+    ) -> None:
+        self.record = _layer(
+            status=STATUSES.COMPLETED.value,
+            footprintTilesStatus=STATUSES.PENDING.value,
+            footprintTilesJob=None,
+            footprintTilesRequestId="stable-request",
+        ).model_dump()
+        imagery.prepare_footprint_tiles(
+            ImageLayer.model_validate(self.record),
+            config=self.config,
+            request_id="stable-request",
+            raise_on_failure=True,
+        )
+        request = FootprintTilesRequest.model_validate_json(
+            self.queue.put_message.call_args.args[0]
+        )
+        self.assertEqual(request.requestId, "stable-request")
+        self.assertEqual(
+            self.record["footprintTilesRequestId"], "stable-request"
+        )
+
+    def test_interrupted_handoff_does_not_replace_another_request(
+        self,
+    ) -> None:
+        self.record = _layer(
+            status=STATUSES.COMPLETED.value,
+            footprintTilesStatus=STATUSES.PENDING.value,
+            footprintTilesJob=None,
+            footprintTilesRequestId="another-request",
+        ).model_dump()
+        imagery.prepare_footprint_tiles(
+            ImageLayer.model_validate(self.record),
+            config=self.config,
+            request_id="stable-request",
+            raise_on_failure=True,
+        )
+        self.queue.put_message.assert_not_called()
+        self.assertEqual(
+            self.record["footprintTilesRequestId"], "another-request"
+        )
+
     def test_queue_failure_is_visible_without_failing_usable_imagery(
         self,
     ) -> None:

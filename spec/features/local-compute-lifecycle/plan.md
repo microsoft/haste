@@ -26,6 +26,9 @@
 | Ignore a runtime turn left for an execution an older build replaced | `backend-dev` | Cloud deployment review | US-006, US-007 | complete |
 | Scan for lost queue messages every 5 minutes instead of every 30 seconds | `backend-dev` | Cloud deployment review | US-007 | complete |
 | Register the local receipt timer only for local runs | `backend-dev` | Cloud deployment review | US-007 | complete |
+| Fence uncertain Batch submissions and keep cancellation pending until the routed task is found | `backend-dev` | Max review of #217 | US-002, US-004, US-007 | complete |
+| Preserve prediction edits, fresh retry identities, pending cleanup and durable footprint handoffs | `backend-dev` | Max review of #217 | US-005 through US-007 | complete |
+| Recover orphaned local capacity reservations after a lost Docker response | `backend-dev` | Max review of #217 | US-003, US-004 | complete |
 
 ## Integration gates
 

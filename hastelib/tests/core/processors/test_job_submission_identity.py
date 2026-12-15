@@ -15,6 +15,7 @@ from hastegeo.core.processors.job_state import (
     Workload,
     current_job,
 )
+from hastegeo.core.runners.deferred_cleanup import DeferredCleanupRunner
 from hastegeo.core.runners.submission import TaskSubmissionPendingError
 from hastegeo.core.utils.metadata import MetadataUtils
 from msrest.exceptions import ClientRequestError, ValidationError
@@ -208,6 +209,28 @@ def test_processors_reuse_pending_ids_and_accept_batch_routed_job_ids(
     assert values[WORKFLOWS[workload].status] == "InProgress"
     if WORKFLOWS[workload].current_task:
         assert len(values[WORKFLOWS[workload].job]) == 1
+
+
+def test_recovered_submission_reconstructs_metadata_without_resubmitting(
+    submission,
+) -> None:
+    workload = submission.workload
+    job = submission.pending
+    submission.processor.runner = DeferredCleanupRunner(
+        submission.runner,
+        resolved=(job["jobId"], job["taskId"], "routed-job"),
+    )
+
+    output = getattr(submission.processor, submission.method)()
+
+    values = output.model_dump(mode="json")
+    current = current_job(values, workload)
+    assert values[WORKFLOWS[workload].status] == "InProgress"
+    assert current["jobId"] == "routed-job"
+    assert current["taskId"] == job["taskId"]
+    if workload == Workload.ZIP:
+        assert current["dstZipPath"]
+    submission.runner.add_task.assert_not_called()
 
 
 @pytest.fixture

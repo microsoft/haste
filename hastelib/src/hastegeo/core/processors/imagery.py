@@ -29,7 +29,11 @@ IMAGERY_PREFIX = "img"
 
 
 def prepare_footprint_tiles(
-    image_layer: ImageLayer, config: Optional[Config] = None
+    image_layer: ImageLayer,
+    config: Optional[Config] = None,
+    *,
+    request_id: Optional[str] = None,
+    raise_on_failure: bool = False,
 ) -> None:
     """Request derived footprint tiles after imagery completion is committed.
 
@@ -49,8 +53,15 @@ def prepare_footprint_tiles(
             ).load(image_layer.imageLayerId)
         )
         if layer_needs_footprint_tiles(current):
-            request_preparation(current, config=config)
+            if request_id is None:
+                request_preparation(current, config=config)
+            else:
+                request_preparation(
+                    current, config=config, request_id=request_id
+                )
     except Exception as error:
+        if raise_on_failure:
+            raise
         # Derived tiles must not fail usable imagery. request_preparation
         # records send failures as FAILED so manual recovery remains visible.
         Logger.get_logger(__name__).warning(

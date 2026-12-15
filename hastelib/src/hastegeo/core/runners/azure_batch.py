@@ -304,6 +304,10 @@ class AzureBatchRunner(BaseRunner):
         return job_id, task_id
 
     def _find_existing_task(self, job_id: str, task_id: str) -> str | None:
+        found = self.find_submission_jobs(job_id, task_id)
+        return found[0] if found else None
+
+    def find_submission_jobs(self, job_id: str, task_id: str) -> list[str]:
         job_ids = dict.fromkeys(
             [
                 job_id,
@@ -313,17 +317,18 @@ class AzureBatchRunner(BaseRunner):
                 ),
             ]
         )
+        found = []
         for candidate in job_ids:
             try:
                 self.batch_cluster.batch_client.task.get(candidate, task_id)
-                return candidate
+                found.append(candidate)
             except BatchErrorException as error:
                 if batch_error_code(error) not in {
                     "TaskNotFound",
                     "JobNotFound",
                 }:
                     raise
-        return None
+        return found
 
     def cleanup_task(self, job_id, task_id):
         try:

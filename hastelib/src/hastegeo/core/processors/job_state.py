@@ -29,7 +29,10 @@ from .metadata import MetadataProcessor
 JobRecord = ImageLayer | Model | ModelArtifacts
 RUNTIME_KEY = "_jobRuntime"
 # Fields another workflow owns; job submissions never restore their snapshot.
-FOREIGN_FIELDS = {"IMAGELAYER": frozenset(FOOTPRINT_TILE_FIELDS)}
+FOREIGN_FIELDS = {
+    "IMAGELAYER": frozenset(FOOTPRINT_TILE_FIELDS),
+    "MODEL": frozenset({"editedPredictions"}),
+}
 # A failing turn is retried after 30 s, doubling up to an hour; each retry
 # replaces the previous interruption line rather than adding one.
 RETRY_DELAY_SECONDS = 30
@@ -223,6 +226,7 @@ class RuntimeTurn(BaseModel):
     error: str | None = None
     # Consecutive failed turns; sets the retry backoff, reset by progress.
     failures: int = 0
+    submission_pending: bool = False
     cleanup: list[TaskIdentity] = Field(default_factory=list)
     actions: dict[str, str] = Field(default_factory=dict)
 
@@ -231,6 +235,8 @@ def current_job(data: dict, workload: Workload) -> dict:
     workflow = WORKFLOWS[workload]
     if workflow.current_task:
         task_id = data.get(workflow.current_task)
+        if not task_id:
+            return {}
         return next(
             (
                 job
@@ -254,6 +260,14 @@ def has_runtime(data: dict, workload: Workload) -> bool:
     """
     runtime = data.get(RUNTIME_KEY)
     return isinstance(runtime, dict) and bool(runtime.get(workload.value))
+
+
+def clear_current_identity(data: dict, workload: Workload) -> None:
+    workflow = WORKFLOWS[workload]
+    if workflow.current_task:
+        data[workflow.current_task] = None
+    else:
+        data[workflow.job] = None
 
 
 def ensure_pending_identity(
@@ -346,9 +360,19 @@ class JobStateRepository:
     def turn(self, data: dict, workload: Workload) -> RuntimeTurn:
         raw = data.get(RUNTIME_KEY, {}).get(workload.value)
         attempt = attempt_id(data, workload)
+        job = current_job(data, workload)
+        legacy_pending = (
+            self.config.runner_type == "azure_batch"
+            and data.get(WORKFLOWS[workload].status)
+            in {self.statuses.PENDING.value, self.statuses.CANCELLED.value}
+            and job.get("status") == self.statuses.PENDING.value
+            and bool(job.get("jobId") and job.get("taskId"))
+        )
         if raw:
             stored = RuntimeTurn.model_validate(raw)
             if not attempt or stored.attempt == attempt:
+                if "submission_pending" not in raw:
+                    stored.submission_pending = legacy_pending
                 return stored
             # An older build started this execution and kept the turn of the
             # one it replaced. That turn's claim, backoff and follow-ons are
@@ -357,10 +381,15 @@ class JobStateRepository:
                 attempt=attempt,
                 backend=self.config.runner_type,
                 cleanup=stored.cleanup,
+                submission_pending=legacy_pending,
             )
         if not attempt:
             raise ValueError("Job record has no pending execution identity")
-        return RuntimeTurn(attempt=attempt, backend=self.config.runner_type)
+        return RuntimeTurn(
+            attempt=attempt,
+            backend=self.config.runner_type,
+            submission_pending=legacy_pending,
+        )
 
     @staticmethod
     def _set_turn(data: dict, workload: Workload, turn: RuntimeTurn) -> None:
@@ -421,6 +450,40 @@ class JobStateRepository:
 
         self.processor(workload, project_id).mutate(record_id, change)
         return renewed
+
+    def mark_submission_started(
+        self, workload: Workload, baseline: dict
+    ) -> bool:
+        project_id, record_id = self._identity(baseline, workload)
+        expected = self.turn(baseline, workload)
+        marked = False
+
+        def change(raw: JsonDocument | None) -> dict | None:
+            nonlocal marked
+            marked = False
+            if (
+                not isinstance(raw, dict)
+                or attempt_id(raw, workload) != expected.attempt
+                or raw.get(WORKFLOWS[workload].status)
+                != self.statuses.PENDING.value
+            ):
+                return None
+            turn = self.turn(raw, workload)
+            if (
+                turn.claim != expected.claim
+                or turn.claim is None
+                or turn.revision != expected.revision
+                or turn.lease_until <= self.clock()
+                or turn.submission_pending
+            ):
+                return None
+            turn.submission_pending = True
+            self._set_turn(raw, workload, turn)
+            marked = True
+            return raw
+
+        self.processor(workload, project_id).mutate(record_id, change)
+        return marked
 
     def begin(
         self,
@@ -505,15 +568,7 @@ class JobStateRepository:
                         and key not in {workflow.job, workflow.current_task}
                     }
                 )
-                existing = current_job(data, workload)
-                if existing.get("status") not in {
-                    self.statuses.PENDING.value,
-                    self.statuses.IN_PROGRESS.value,
-                }:
-                    if workflow.current_task:
-                        data[workflow.current_task] = None
-                    else:
-                        data[workflow.job] = None
+                clear_current_identity(data, workload)
                 data[workflow.status] = self.statuses.PENDING.value
                 ensure_pending_identity(data, workload, self.config)
                 if workload == Workload.ZIP:
@@ -561,8 +616,23 @@ class JobStateRepository:
                 return None
             if not self.needs_processing(raw, workload):
                 return None
+            previous_job = current_job(raw, workload)
+            fresh_identity = not (
+                previous_job.get("jobId") and previous_job.get("taskId")
+            )
+            if raw.get(WORKFLOWS[workload].status) == (
+                self.statuses.PENDING.value
+            ) and previous_job.get("status") in {
+                self.statuses.COMPLETED.value,
+                self.statuses.FAILED.value,
+                self.statuses.CANCELLED.value,
+            }:
+                clear_current_identity(raw, workload)
+                fresh_identity = True
             ensure_pending_identity(raw, workload, self.config)
             turn = self.turn(raw, workload)
+            if fresh_identity:
+                turn.submission_pending = False
             if turn.backend != self.config.runner_type:
                 raise RuntimeError(
                     "Job backend differs from the configured runner"
@@ -665,10 +735,16 @@ class JobStateRepository:
                     if key in values and values[key] != baseline.get(key)
                 }
             )
-            turn.cleanup = cleanup
+            pending = {(item.job_id, item.task_id) for item in turn.cleanup}
+            for item in cleanup:
+                if (item.job_id, item.task_id) not in pending:
+                    turn.cleanup.append(item)
+                    pending.add((item.job_id, item.task_id))
             turn.error = None
             turn.failures = 0
             status = data.get(workflow.status)
+            if status != self.statuses.PENDING.value:
+                turn.submission_pending = False
             job = current_job(data, workload)
             if (
                 status == self.statuses.FAILED.value
@@ -678,7 +754,17 @@ class JobStateRepository:
                 # begin() created; a retry then gets a new identity.
                 job["status"] = status
                 job["completedDate"] = MetadataUtils.get_timestamp()
-            if workload == Workload.TRAINING:
+            if (
+                workload == Workload.IMAGERY
+                and status == self.statuses.COMPLETED.value
+                and data.get("buildingFootprintsUrl")
+            ):
+                turn.actions[
+                    "footprints"
+                ] = MetadataUtils.generate_deterministic_id(
+                    "imagery-footprints", data["projectId"], turn.attempt
+                )
+            elif workload == Workload.TRAINING:
                 if status == self.statuses.COMPLETED.value and data.get(
                     "autoRunInference"
                 ):

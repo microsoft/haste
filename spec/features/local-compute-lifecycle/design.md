@@ -49,6 +49,9 @@ keeps it through execution and required output persistence. Excess receipts
 remain queued and are considered in acceptance order on each reconciliation.
 Only the owning execution may release a reservation. Crash recovery reuses
 both the reservation and the deterministic workload container.
+If Docker creates a reservation but its response is lost before the receipt
+records the slot, terminal reconciliation locates the reservation by its
+execution and volume ownership labels and releases only that reservation.
 
 Kernel file locks on the shared volume serialize each receipt's short
 mutations and each task's longer reconciliation separately. No host-wide
@@ -148,6 +151,19 @@ Batch replay checks existing tasks across the configured candidate jobs
 before capacity routing and accepts a same-job `TaskExists` race without
 changing the legacy return shape.
 
+Before calling Batch to submit a task, the claimed turn durably records that
+submission may be in flight. If the response is lost, recovery searches the
+candidate jobs rather than submitting again. A cancellation searches and
+stops every matching task before acknowledging the nested job; if no task can
+be found, the cancellation remains pending. The same conservative recovery
+applies before cancellation: when acceptance cannot be confirmed, work stays
+pending and may require operator intervention instead of risking duplicate
+execution or falsely claiming a task was stopped. Existing queued Batch
+records without a submission marker are treated as unconfirmed when they
+already contain a task identity. Once a task is found, the processor rebuilds
+its submission metadata using the confirmed identity without creating a
+second task.
+
 An accepted Batch task that no longer exists, because it or its job was
 deleted, can never report an outcome. Reading its status raises a typed
 "task missing" error, and the queue turn ends the execution in one step. The
@@ -161,6 +177,9 @@ Only workload-owned runtime fields are merged back. New attempts,
 cancellation intent, terminal outcomes, other workloads, and user edits
 survive stale messages and racing callbacks. Follow-on work is recorded
 durably so a failed queue send does not silently lose inference or zipping.
+Prediction edit history belongs to editors, not job submissions. A genuinely
+new request receives a fresh server-owned task identity, including when a
+legacy queued retry still carries the preceding terminal job.
 Follow-ons have stable request keys. A different follow-on waits if its
 target is busy; it cannot acknowledge another execution as its own work.
 Imagery label generation uses an attempt-scoped deterministic ID and
@@ -171,7 +190,10 @@ top-level fields atomically; local merges take the conditional writer's lock.
 Footprint-tile fields belong to the footprint workflow: job submissions never
 restore them from a snapshot, and imagery commits never write them. Tiles are
 requested only after an imagery completion commits, from the stored layer, so
-a duplicate completion cannot reset active tiling. Inference start and result
+a duplicate completion cannot reset active tiling. The completion commit
+records a durable, attempt-scoped footprint handoff; interrupted publication
+reuses the same request identity. Pending cleanup identities survive later
+polls until cleanup succeeds. Inference start and result
 publication hold the prediction-edit lock; published prediction outputs merge
 only on commit, never from a submitted snapshot.
 
