@@ -147,6 +147,18 @@ class FakeDocker:
             if not {SLOT_LABEL, POLICY_LABEL} & item.labels.keys()
         ]
 
+    def list(self, **kwargs) -> list[FakeContainer]:
+        assert kwargs["all"]
+        labels = kwargs["filters"]["label"]
+        return [
+            item
+            for item in self.items.values()
+            if all(
+                item.labels.get(key) == value
+                for key, value in (label.split("=", 1) for label in labels)
+            )
+        ]
+
 
 class FakeBlobs:
     account_name = "account"
@@ -671,6 +683,37 @@ def test_cancel_queued_work_does_not_consume_capacity(setup) -> None:
     assert len(setup.engine.running()) == 1
     assert setup.runner.get_task_status(*first) == "InProgress"
     assert setup.runner.get_task_status(*queued) == "Cancelled"
+    third = submit(setup.runner, "third")
+    setup.runner.reconcile_task(*third)
+    assert setup.runner.get_task_receipt(*third)["phase"] == "queued"
+
+
+def test_cancel_releases_reservation_after_lost_create_response(
+    setup, mocker
+) -> None:
+    identity = submit(setup.runner, "first")
+    create = setup.engine.create
+
+    def lose_slot_response(image: str, **options) -> FakeContainer:
+        container = create(image, **options)
+        if SLOT_LABEL in container.labels:
+            raise ConnectionError("slot create response lost")
+        return container
+
+    mocked = mocker.patch.object(
+        setup.engine, "create", side_effect=lose_slot_response
+    )
+    with pytest.raises(ConnectionError):
+        setup.runner.reconcile_task(*identity)
+    mocked.side_effect = create
+    assert setup.runner.get_task_receipt(*identity)["slot"] is None
+    assert setup.runner.cancel_task(*identity)
+    setup.runner.reconcile_task(*identity)
+
+    next_identity = submit(setup.runner, "next")
+    setup.runner.reconcile_task(*next_identity)
+    assert setup.runner.get_task_status(*identity) == "Cancelled"
+    assert setup.runner.get_task_receipt(*next_identity)["phase"] == "running"
 
 
 def test_cancel_during_staging_prevents_container_start(setup) -> None:

@@ -533,20 +533,38 @@ class LocalRunner(BaseRunner):
             )
 
     def _release_capacity(self, receipt: LocalReceipt) -> None:
-        if receipt.slot is not None:
-            execution = self._owned_container(receipt)
-            if (
-                execution is not None
-                and execution.status in ACTIVE_CONTAINER_STATES
-            ):
-                raise RuntimeError(
-                    "Cannot release capacity for active compute"
-                )
-            container = self._owned_container(receipt, slot=receipt.slot)
-            if container is not None:
-                container.remove()
-            receipt.slot = None
-            self.receipts.save(receipt)
+        execution = self._owned_container(receipt)
+        if (
+            execution is not None
+            and execution.status in ACTIVE_CONTAINER_STATES
+        ):
+            raise RuntimeError("Cannot release capacity for active compute")
+        if receipt.slot is None:
+            containers = self.docker_client.containers.list(
+                all=True,
+                filters={
+                    "label": [
+                        f"{OWNER_LABEL}={receipt.key}",
+                        f"{VOLUME_LABEL}={self.volume}",
+                    ]
+                },
+            )
+            for container in containers:
+                slot = container.labels.get(SLOT_LABEL)
+                if (
+                    isinstance(slot, str)
+                    and slot.isdecimal()
+                    and container.name == f"haste-local-slot-{slot}"
+                    and container.labels.get(OWNER_LABEL) == receipt.key
+                    and container.labels.get(VOLUME_LABEL) == self.volume
+                ):
+                    container.remove()
+            return
+        container = self._owned_container(receipt, slot=receipt.slot)
+        if container is not None:
+            container.remove()
+        receipt.slot = None
+        self.receipts.save(receipt)
 
     def _prepare(self, receipt: LocalReceipt) -> None:
         container = self._owned_container(receipt)
