@@ -41,7 +41,7 @@ class ReleaseWorkflowPolicyTests(unittest.TestCase):
 
     def test_action_shas_match_their_repositories(self):
         expected = {
-            "actions/setup-node": "49933ea5288caeca8642d1e84afbd3f7d6820020",  # pragma: allowlist secret
+            "actions/setup-node": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",  # pragma: allowlist secret
             "azure/login": "1384c340ab2dda50fed2bee3041d1d87018aa5e8",  # pragma: allowlist secret
         }
         workflows = [
