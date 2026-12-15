@@ -710,6 +710,9 @@ def test_batch_cancel_waits_for_uncertain_routed_submission(
     runner = mocker.Mock()
     runner.find_submission_jobs.side_effect = [[], ["routed-job"]]
     runner.cancel_task.return_value = True
+    runner.get_filecontent_from_task.return_value = (
+        "2026-01-01T00:00:00+00:00|Routed task progress\n"
+    )
     mocker.patch.object(processor, "_runner", return_value=runner)
 
     processor.process(Workload.TRAINING, cancelled.model_dump(mode="json"))
@@ -727,6 +730,13 @@ def test_batch_cancel_waits_for_uncertain_routed_submission(
     runner.cancel_task.assert_called_once_with(
         "routed-job", message["trainingJob"]["taskId"]
     )
+    runner.get_filecontent_from_task.assert_called_once_with(
+        job_id="routed-job",
+        task_id=message["trainingJob"]["taskId"],
+        filename="workflow_progress.log",
+        as_chunk=False,
+    )
+    assert "Routed task progress" in saved["statusMessage"]
     assert not state.repository.needs_cancellation(saved, Workload.TRAINING)
 
 

@@ -472,6 +472,7 @@ class JobQueueProcessor:
         if len(jobs) != 1:
             raise RuntimeError("Multiple Batch jobs contain the same task")
         return job["jobId"], job["taskId"], jobs[0]
+
     def _training_cancellation_history(
         self,
         runner: UnifiedRunner,
