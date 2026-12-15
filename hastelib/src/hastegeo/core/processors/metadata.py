@@ -125,6 +125,8 @@ class MetadataProcessor:
             updated = mutation(deepcopy(current))
             if updated is None:
                 return current
+            if self.data_type == "labels" and isinstance(updated, dict):
+                updated = unsigned_label_project_urls(updated)
             try:
                 self.storage.save_json_if_version(
                     key, self.data_type, updated, version

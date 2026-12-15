@@ -146,7 +146,7 @@ class TestLabelPersistence(unittest.TestCase):
         self.processor = MetadataProcessor.__new__(MetadataProcessor)
         self.processor.data_type = "labels"
         self.processor.storage = MagicMock()
-        self.processor.storage.load.return_value = None
+        self.processor.storage.load_json_versioned.return_value = (None, None)
 
     @staticmethod
     def _tile(source: str) -> str:
@@ -159,7 +159,7 @@ class TestLabelPersistence(unittest.TestCase):
         self,
     ) -> None:
         self.processor.save("labels-1", self.label)
-        stored = self.processor.storage.save.call_args.kwargs["data"]
+        stored = self.processor.storage.save_json_if_version.call_args.args[2]
         for field in ("tileUrl", "preEventTileUrl", "postEventTileUrl"):
             self.assertEqual(stored["imagery"][field], self._tile(self.source))
         self.assertEqual(stored["labels"], self.label["labels"])
@@ -167,9 +167,12 @@ class TestLabelPersistence(unittest.TestCase):
         self.assertEqual(self.label["imagery"]["tileUrl"], self.signed_tile)
 
     def test_partial_save_cleans_legacy_imagery_after_merging(self) -> None:
-        self.processor.storage.load.return_value = self.label
+        self.processor.storage.load_json_versioned.return_value = (
+            self.label,
+            "revision",
+        )
         self.processor.save("labels-1", {"labels": []})
-        stored = self.processor.storage.save.call_args.kwargs["data"]
+        stored = self.processor.storage.save_json_if_version.call_args.args[2]
         self.assertEqual(stored["imagery"]["tileUrl"], self._tile(self.source))
         self.assertEqual(stored["labels"], [])
         self.assertEqual(self.label["imagery"]["tileUrl"], self.signed_tile)
@@ -180,6 +183,16 @@ class TestLabelPersistence(unittest.TestCase):
         )
         self.label["imagery"]["preEventTileUrl"] = provider_tile
         self.processor.save("labels-1", self.label)
-        stored = self.processor.storage.save.call_args.kwargs["data"]
+        stored = self.processor.storage.save_json_if_version.call_args.args[2]
         self.assertEqual(stored["imagery"]["preEventTileUrl"], provider_tile)
         self.assertEqual(stored["imagery"]["tileUrl"], self._tile(self.source))
+
+    def test_conditional_mutation_strips_owned_tile_credentials(self) -> None:
+        self.processor.storage.load_json_versioned.return_value = (
+            self.label,
+            "revision",
+        )
+        self.processor.mutate("labels-1", lambda current: current)
+        stored = self.processor.storage.save_json_if_version.call_args.args[2]
+        self.assertEqual(stored["imagery"]["tileUrl"], self._tile(self.source))
+        self.assertEqual(self.label["imagery"]["tileUrl"], self.signed_tile)
