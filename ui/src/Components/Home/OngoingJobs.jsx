@@ -16,6 +16,7 @@ import {
   ACTIVE_JOBS_ENDPOINT,
   activeJobIndicatorProps,
   activeJobsAfterResponse,
+  activeJobsAnnouncement,
   activeJobsHeaders,
   shouldPollActiveJobs,
 } from "./activeJobsRequest";
@@ -30,6 +31,8 @@ const OngoingJobs = () => {
   const [refreshToken, setRefreshToken] = useState(0);
   const requestRef = useRef(createSingleFlight());
   const etagRef = useRef(null);
+  const jobsRef = useRef(null);
+  const [announcement, setAnnouncement] = useState({ revision: 0, message: "" });
 
   useEffect(() => {
     let mounted = true;
@@ -49,9 +52,13 @@ const OngoingJobs = () => {
           );
           if (!mounted) return;
           if (etag) etagRef.current = etag;
-          setJobs((current) =>
-            activeJobsAfterResponse(current, { data, status })
-          );
+          const nextJobs = activeJobsAfterResponse(jobsRef.current || [], { data, status });
+          const message = activeJobsAnnouncement(jobsRef.current, nextJobs);
+          jobsRef.current = nextJobs;
+          setJobs(nextJobs);
+          if (message) {
+            setAnnouncement(current => ({ revision: current.revision + 1, message }));
+          }
           setLoadError("");
         });
       } catch (error) {
@@ -82,19 +89,30 @@ const OngoingJobs = () => {
     };
   }, [refreshToken]);
 
+  const liveRegion = (
+    <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+      <span key={announcement.revision}>{announcement.message}</span>
+    </div>
+  );
+
   if (loading) {
     return (
+      <>
+      {liveRegion}
       <div className="dash-jobs-loading">
         <Spinner size="small" label="Checking for ongoing jobs…" />
       </div>
+      </>
     );
   }
 
   if (jobs.length === 0) {
     return (
+      <>
+      {liveRegion}
       <div className="dash-jobs-empty">
         {loadError ? (
-          <MessageBar intent="error">
+          <MessageBar intent="error" role="alert">
             <MessageBarBody>{loadError}</MessageBarBody>
             <Button size="small" onClick={() => setRefreshToken((value) => value + 1)}>
               Retry
@@ -107,12 +125,13 @@ const OngoingJobs = () => {
           />
         )}
       </div>
+      </>
     );
   }
 
   return (
-    // Not a live region: every poll would announce each job's progress.
-    // StatusIndicator announces a job reaching a terminal state itself.
+    <>
+    {liveRegion}
     <div className="dash-jobs-list">
       {loadError && (
         // MessageBar's own announcement needs an announcer provider that the
@@ -144,6 +163,7 @@ const OngoingJobs = () => {
         </div>
       ))}
     </div>
+    </>
   );
 };
 

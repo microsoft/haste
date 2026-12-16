@@ -22,3 +22,18 @@ export function shouldPollActiveJobs({ visibilityState, requestRunning }) {
 export function activeJobsAfterResponse(currentJobs, { data, status }) {
   return status === 304 ? currentJobs : data?.jobs || [];
 }
+
+export function activeJobsAnnouncement(previousJobs, nextJobs) {
+  if (previousJobs === null) return "";
+  const previous = new Set(previousJobs.map(job => job.key));
+  const next = new Set(nextJobs.map(job => job.key));
+  const added = nextJobs.filter(job => !previous.has(job.key));
+  const removed = previousJobs.filter(job => !next.has(job.key));
+  const names = jobs => jobs.map(job => job.name || job.kind || "Job").join(", ");
+  return [
+    added.length ? `New active jobs: ${names(added)}.` : "",
+    removed.length
+      ? `Jobs no longer listed as active: ${names(removed)}. Check the project for the final outcome.`
+      : "",
+  ].filter(Boolean).join(" ");
+}
