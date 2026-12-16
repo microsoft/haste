@@ -130,6 +130,7 @@ services:
       METADATA_STORAGE_TYPE: "blob"
       IMAGERY_STORAGE_TYPE: "blob"
       ARTIFACT_STORAGE_TYPE: "blob"
+      RUNNER_TYPE: "local"
       TITILER_ENDPOINT: "http://titiler:8000/"
       TITILER_PUBLIC_ENDPOINT: "http://${HOST_IP:-localhost}:7071/api/titiler/"
     volumes:
