@@ -11,6 +11,7 @@ import test from "node:test";
 import {
   ACTIVE_JOBS_ENDPOINT,
   activeJobsAfterResponse,
+  activeJobsAnnouncement,
   activeJobsHeaders,
   shouldPollActiveJobs,
 } from "./activeJobsRequest.js";
@@ -67,4 +68,27 @@ test("polls only while visible and idle", () => {
     }),
     false
   );
+});
+
+test("announces arrivals and departures without inventing terminal outcomes", () => {
+  const previous = [{ key: "old", name: "Training" }];
+  const next = [{ key: "new", name: "Embedding" }];
+  assert.equal(
+    activeJobsAnnouncement(previous, next),
+    "New active jobs: Embedding. Jobs no longer listed as active: Training. Check the project for the final outcome."
+  );
+  assert.equal(
+    activeJobsAnnouncement(next, []),
+    "Jobs no longer listed as active: Embedding. Check the project for the final outcome."
+  );
+});
+
+test("initial hydration and progress-only polls do not announce list changes", () => {
+  const jobs = [{ key: "one", name: "Training", progressPct: 20 }];
+  assert.equal(activeJobsAnnouncement(null, jobs), "");
+  assert.equal(
+    activeJobsAnnouncement(jobs, [{ ...jobs[0], progressPct: 40 }]),
+    ""
+  );
+  assert.equal(activeJobsAnnouncement([], jobs), "New active jobs: Training.");
 });

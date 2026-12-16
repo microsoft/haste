@@ -7,13 +7,15 @@ from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Iterator
+from unittest import TestCase
 from unittest.mock import MagicMock, patch
 from urllib.parse import unquote, urlparse
 
 from hastegeo.core.artifact_storage import (
     local_file_system_artifact_storage as local_storage,
 )
-from hastegeo.core.models.projects import Model
+from hastegeo.core.config import Config
+from hastegeo.core.models.projects import InferenceJob, Model
 from hastegeo.core.processors import (
     inference,
     job_queue,
@@ -29,6 +31,84 @@ from .test_prediction_results import (
     ResultsTestCase,
     attrs,
 )
+
+
+class TestInferenceWorkflowProgress(TestCase):
+    def setUp(self) -> None:
+        self.processor = inference.InferencePostprocessor.__new__(
+            inference.InferencePostprocessor
+        )
+        self.processor.config = Config()
+        self.processor.logger = MagicMock()
+        self.processor.runner = MagicMock()
+        self.processor.runner.get_task_status.return_value = "InProgress"
+        self.processor._complete_prediction_artifacts = MagicMock()
+        self.processor.model_data = Model(
+            modelId="1",
+            projectId="project",
+            status="Processed",
+            inferenceStatus="InProgress",
+            inferenceCurrentStep=0,
+            inferenceTotalSteps=7,
+            currentInferenceTaskId="task",
+            inferenceJobs=[InferenceJob(jobId="job", taskId="task")],
+        )
+
+    def test_subprocess_boundaries_do_not_advance_inference_milestones(
+        self,
+    ) -> None:
+        messages = [
+            "Generating predictions",
+            "Starting inference.py",
+            "Completed inference.py",
+            "Using cached building footprints",
+            "Merging predictions",
+            "Starting merge_with_building_footprints.py",
+            "Completed merge_with_building_footprints.py",
+            "Writing prediction attributes",
+            "Generating results",
+            "Starting output2visualizer.py",
+            "Completed output2visualizer.py",
+            "Converting results to COG",
+        ]
+        records = [
+            inference.InferenceLogRecord(
+                f"2026-01-01T00:00:{index:02d}+00:00", message
+            )
+            for index, message in enumerate(messages)
+        ]
+        for index in range(1, len(records) + 1):
+            with patch.object(
+                self.processor,
+                "_get_inference_logs",
+                return_value=records[:index],
+            ):
+                result = self.processor.process()
+            self.assertLess(result.inferenceProgressPct, 100)
+        self.assertEqual(result.inferenceCurrentStep, 6)
+        self.assertEqual(result.inferenceProgressPct, 85.71)
+        for message in messages:
+            self.assertEqual(result.inferenceStatusMessage.count(message), 1)
+
+        self.processor.runner.get_task_status.return_value = "Processed"
+        with patch.object(
+            self.processor, "_get_inference_logs", return_value=records
+        ):
+            result = self.processor.process()
+        self.assertEqual(result.inferenceStatus, "Processed")
+        self.assertEqual(result.inferenceCurrentStep, 7)
+        self.assertEqual(result.inferenceProgressPct, 100)
+
+    def test_completion_without_logs_finishes_the_fixed_step_count(
+        self,
+    ) -> None:
+        self.processor.runner.get_task_status.return_value = "Processed"
+        with patch.object(
+            self.processor, "_get_inference_logs", return_value=[]
+        ):
+            result = self.processor.process()
+        self.assertEqual(result.inferenceCurrentStep, 7)
+        self.assertEqual(result.inferenceProgressPct, 100)
 
 
 def windows_safe_local_download_url(
