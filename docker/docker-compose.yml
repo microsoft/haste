@@ -133,8 +133,12 @@ services:
       RUNNER_TYPE: "local"
       TITILER_ENDPOINT: "http://titiler:8000/"
       TITILER_PUBLIC_ENDPOINT: "http://${HOST_IP:-localhost}:7071/api/titiler/"
+      HASTE_OUTPUT_DIR: "/shared/azurite"
+      HASTE_DOCKER_NETWORK: "docker_default"
+      HASTE_DOCKER_AZURITE_VOLUME: "docker_azurite-data"
     volumes:
       - ../data:/app/data
+      - azurite-data:/shared/azurite  # LocalRunner in the API needs the shared task workspace
       - /var/run/docker.sock:/var/run/docker.sock
     group_add:
       - "${DOCKER_GID:-1001}"
