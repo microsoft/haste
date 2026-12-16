@@ -18,6 +18,7 @@ from hastegeo.core.runners.local_lifecycle import (
     POLICY_LABEL,
     SAFE_ENVIRONMENT,
     SLOT_LABEL,
+    VOLUME_LABEL,
     blob_descriptor,
     execution_key,
 )
@@ -714,6 +715,27 @@ def test_cancel_releases_reservation_after_lost_create_response(
     setup.runner.reconcile_task(*next_identity)
     assert setup.runner.get_task_status(*identity) == "Cancelled"
     assert setup.runner.get_task_receipt(*next_identity)["phase"] == "running"
+
+
+def test_stale_slot_reference_does_not_remove_new_owner(setup) -> None:
+    identity = submit(setup.runner, "first")
+    setup.runner.reconcile_task(*identity)
+    setup.engine.executions()[0].complete()
+    setup.engine.get("haste-local-slot-0").remove()
+    foreign = setup.engine.create(
+        "training",
+        name="haste-local-slot-0",
+        labels={
+            OWNER_LABEL: "another-execution",
+            VOLUME_LABEL: setup.runner.volume,
+            SLOT_LABEL: "0",
+        },
+    )
+
+    setup.runner.reconcile_task(*identity)
+
+    assert setup.runner.get_task_receipt(*identity)["slot"] is None
+    assert setup.engine.get("haste-local-slot-0") is foreign
 
 
 def test_cancel_during_staging_prevents_container_start(setup) -> None:

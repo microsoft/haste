@@ -560,8 +560,17 @@ class LocalRunner(BaseRunner):
                 ):
                     container.remove()
             return
-        container = self._owned_container(receipt, slot=receipt.slot)
-        if container is not None:
+        try:
+            container = self.docker_client.containers.get(
+                f"haste-local-slot-{receipt.slot}"
+            )
+        except docker.errors.NotFound:
+            container = None
+        if (
+            container is not None
+            and container.labels.get(OWNER_LABEL) == receipt.key
+            and container.labels.get(VOLUME_LABEL) == self.volume
+        ):
             container.remove()
         receipt.slot = None
         self.receipts.save(receipt)
