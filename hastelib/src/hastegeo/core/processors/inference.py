@@ -198,18 +198,38 @@ class InferencePostprocessor(BaseInferenceProcessor):
                 inference_job.jobId, inference_job.taskId
             )
             if logs:
+                milestones = {
+                    "Generating predictions": 1,
+                    "Using cached building footprints": 2,
+                    "Merging predictions": 3,
+                    "Writing prediction attributes": 4,
+                    "Generating results": 5,
+                    "Converting results to COG": 6,
+                }
                 for log in logs:
                     if (
                         log.message
                         not in self.model_data.inferenceStatusMessage
                     ):
                         self._update_inference_progress(
-                            log.message, timestamp=log.timestamp
+                            log.message,
+                            step=min(
+                                max(
+                                    self.model_data.inferenceCurrentStep or 0,
+                                    milestones.get(log.message, 0),
+                                ),
+                                max(
+                                    0,
+                                    (self.model_data.inferenceTotalSteps or 0)
+                                    - 1,
+                                ),
+                            ),
+                            timestamp=log.timestamp,
                         )
                     # Also update the logs for the specific job
-                self.model_data.inferenceJobs[
-                    idx
-                ].logs = self.model_data.inferenceStatusMessage
+                self.model_data.inferenceJobs[idx].logs = (
+                    self.model_data.inferenceStatusMessage
+                )
 
             if task_status == self.config.get_status_types().COMPLETED.value:
                 # A local runner can finish while its upload failed. Check
@@ -223,23 +243,25 @@ class InferencePostprocessor(BaseInferenceProcessor):
                     inference_job.status = self.model_data.inferenceStatus
                     inference_job.completedDate = MetadataUtils.get_timestamp()
                     self._update_inference_progress(
-                        "Uploaded prediction artifacts are missing or invalid; rerun inference."
+                        "Uploaded prediction artifacts are missing or invalid; rerun inference.",
+                        step=self.model_data.inferenceCurrentStep,
                     )
                     return self.model_data
                 self.model_data.inferenceStatus = task_status
                 self.model_data.inferenceJobs[idx].status = task_status
-                self.model_data.inferenceJobs[
-                    idx
-                ].completedDate = MetadataUtils.get_timestamp()
+                self.model_data.inferenceJobs[idx].completedDate = (
+                    MetadataUtils.get_timestamp()
+                )
 
                 self.model_data.inferenceOutputPath = f"{MetadataUtils.hash_string(self.model_data.projectId)}/{self.model_data.inferenceJobs[idx].taskId}"
 
                 self._update_inference_progress(
-                    "Inference job completed successfully"
+                    "Inference job completed successfully",
+                    step=self.model_data.inferenceTotalSteps,
                 )
-                self.model_data.inferenceJobs[
-                    idx
-                ].logs = self.model_data.inferenceStatusMessage
+                self.model_data.inferenceJobs[idx].logs = (
+                    self.model_data.inferenceStatusMessage
+                )
                 # Cleanup the task on the runner
                 self.runner.cleanup_task(
                     job_id=self.model_data.inferenceJobs[idx].jobId,
@@ -252,9 +274,9 @@ class InferencePostprocessor(BaseInferenceProcessor):
             }:
                 self.model_data.inferenceStatus = task_status
                 self.model_data.inferenceJobs[idx].status = task_status
-                self.model_data.inferenceJobs[
-                    idx
-                ].completedDate = MetadataUtils.get_timestamp()
+                self.model_data.inferenceJobs[idx].completedDate = (
+                    MetadataUtils.get_timestamp()
+                )
                 self.model_data.inferenceOutputPath = f"{MetadataUtils.hash_string(self.model_data.projectId)}/{self.model_data.inferenceJobs[idx].taskId}"
 
                 # Retrieve stderr from the batch task for additional error context
@@ -268,9 +290,9 @@ class InferencePostprocessor(BaseInferenceProcessor):
                     failure_message,
                     step=self.model_data.inferenceCurrentStep,
                 )
-                self.model_data.inferenceJobs[
-                    idx
-                ].logs = self.model_data.inferenceStatusMessage
+                self.model_data.inferenceJobs[idx].logs = (
+                    self.model_data.inferenceStatusMessage
+                )
                 # Cleanup the task on the runner
                 self.runner.cleanup_task(
                     job_id=self.model_data.inferenceJobs[idx].jobId,
@@ -597,14 +619,20 @@ class InferencePostprocessor(BaseInferenceProcessor):
         self, message: str, step: int = None, timestamp: str = None
     ):
         if step is not None:
-            self.model_data.inferenceCurrentStep = int(step)
+            self.model_data.inferenceCurrentStep = max(0, int(step))
         else:
-            self.model_data.inferenceCurrentStep += 1
-        self.model_data.inferenceProgressPct = round(
-            int(self.model_data.inferenceCurrentStep)
-            / int(self.model_data.inferenceTotalSteps)
-            * 100,
-            2,
+            self.model_data.inferenceCurrentStep = (
+                self.model_data.inferenceCurrentStep or 0
+            ) + 1
+        total = self.model_data.inferenceTotalSteps or 0
+        if total > 0:
+            self.model_data.inferenceCurrentStep = min(
+                self.model_data.inferenceCurrentStep, total
+            )
+        self.model_data.inferenceProgressPct = (
+            round(self.model_data.inferenceCurrentStep / total * 100, 2)
+            if total > 0
+            else None
         )
         self.model_data.inferenceStatusMessage = (
             MetadataUtils.append_status_message(
