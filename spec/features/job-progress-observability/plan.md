@@ -19,6 +19,10 @@
 | Keep dashboard progress polls out of live regions; announce refresh warnings | ui | done |
 | State why single-event epochs do not set the remaining-time estimate | backend-dev | done |
 | Regression and integration validation | backend-validation; ui-validation | complete on the lifecycle prerequisite; final AML integration remains a separate gate |
+| Keep inference milestones independent of subprocess history records | backend-dev | done; emitted-sequence and terminal regressions pass |
+| Bound Docker console snapshots without changing live streaming | backend-dev | done; bounded, empty and interrupted snapshot regressions pass |
+| Announce dashboard arrivals/departures without unconfirmed outcome claims | ui | done; helper and real-browser empty/list transition checks pass |
+| Preserve cancellation outcome text, pointer-enabled tooltips and neutral reduced-motion progress | ui | done; real-browser checks pass |
 
 ## Validation
 
@@ -47,6 +51,26 @@
   then verify the final backend-neutral integration separately.
 
 ## Current evidence and baseline limitations
+
+The Max-review follow-ups pass 145 focused backend tests with one platform
+skip, including inference's emitted boundary/milestone sequence and bounded
+snapshot behavior. Both UI helper commands pass (18 tests total). Changed-file
+lint and a production UI build pass in an isolated copy of the existing UI
+image; no package installation or training container is involved.
+
+Headless Edge on the Windows VM exercised the actual FluentUI component
+fixture and active-jobs list: reduced-motion indeterminate fill is neutral and
+full width; the tooltip owner accepts pointer events; a late cancellation
+retains the provider outcome alongside its badge; one separate live region
+stays mounted across loading/list/empty transitions and announces arrivals
+and neutral departures without claiming success. Source-only test copies were
+used, and the running application containers were not replaced.
+
+Three failures in the broader inference integration module also reproduce on
+the unchanged merged lifecycle prerequisite (submission setup fails before
+the progress path with a TypeError). They were not altered or represented as
+passing. Full UI lint retains findings outside the changed files. The browser
+and UI build reuse the existing dependency set, not a fresh lockfile install.
 
 Rebased onto the current lifecycle prerequisite and main, the full core, API
 and queue suite passed **1,344 tests** on Windows with HTTP blocked, with 34

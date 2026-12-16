@@ -71,6 +71,19 @@ The parent records stage boundaries and nonzero exits in the existing
 workflow log. It does not retain an unbounded copy of child output or
 suppress successful child output until exit.
 
+Local Docker snapshots request only the latest 2,000 log lines and retain the
+last 1 MiB of raw output in memory before atomically replacing `output.log`.
+The persisted snapshot is explicitly labeled as a tail, not a complete log.
+An empty stream still produces an empty file for existing empty-log checks.
+Full live output remains available through Docker while the container exists;
+older console output is not retained in the uploaded snapshot.
+
+Inference workflow history does not itself count as progress. The six named
+inference milestones advance the existing seven-step counter; subprocess
+Starting/Completed records and other diagnostic messages remain history only.
+Only provider completion plus verified prediction artifacts advances the
+seventh step to 100 percent.
+
 Training terminal polling appends all valid workflow stage records before
 failure/cancellation summaries and cleanup, including jobs that finish
 before their first poll. Direct and queue-owned training cancellation read
@@ -102,6 +115,18 @@ percentage as their value, with no replacement value text. No ancestor live
 region wraps an indicator: the dashboard's job list is not one, so polling
 does not announce each progress update, and its refresh warning is an
 alert.
+
+The active-jobs dashboard keeps a separate, persistent polite live region
+outside the job rows, including loading and empty states. It announces new
+jobs and jobs leaving the list, but not progress-only updates or initial
+hydration. A disappearance is reported neutrally with a direction to check
+the project, never as success/failure without a confirmed terminal result.
+
+A Cancelled badge retains its final timestamped summary alongside it, so a
+too-late cancellation still exposes the actual provider outcome. Progress
+tooltips belong to the pointer-enabled outer wrapper. Reduced-motion mode
+uses a neutral full-width indeterminate fill, not a frozen percentage-like
+segment.
 
 ## Compatibility
 
