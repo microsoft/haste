@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import time
+from collections import deque
 from io import TextIOWrapper
 from pathlib import Path
 from typing import Any, BinaryIO, Iterator, Optional
@@ -45,6 +46,8 @@ from .submission import TaskSubmissionPendingError
 
 TASK_WORK_DIR = LOCAL_TASK_ROOT
 ACTIVE_CONTAINER_STATES = {"running", "restarting", "paused"}
+LOG_SNAPSHOT_LINES = 2000
+LOG_SNAPSHOT_BYTES = 1024 * 1024
 
 
 def _normalize_azurite_url(url: Optional[str]) -> Optional[str]:
@@ -832,11 +835,35 @@ class LocalRunner(BaseRunner):
         )
         temporary = output.with_name(".output.log.snapshot")
         try:
+            chunks = deque()
+            size = 0
+            for chunk in container.logs(
+                stream=True,
+                follow=False,
+                stdout=True,
+                stderr=True,
+                tail=LOG_SNAPSHOT_LINES,
+            ):
+                chunks.append(chunk)
+                size += len(chunk)
+                while size > LOG_SNAPSHOT_BYTES:
+                    excess = size - LOG_SNAPSHOT_BYTES
+                    if len(chunks[0]) <= excess:
+                        size -= len(chunks.popleft())
+                    else:
+                        chunks[0] = chunks[0][excess:]
+                        size = LOG_SNAPSHOT_BYTES
             with temporary.open("wb") as log:
-                for chunk in container.logs(
-                    stream=True, follow=False, stdout=True, stderr=True
-                ):
-                    log.write(chunk)
+                if size:
+                    log.write(
+                        b"Local Docker log snapshot: latest 2000 lines, "
+                        b"limited to the last 1 MiB of output.\n"
+                    )
+                    log.write(
+                        b"".join(chunks)
+                        .decode("utf-8", errors="replace")
+                        .encode("utf-8")
+                    )
                 log.flush()
                 os.fsync(log.fileno())
             os.replace(temporary, output)
@@ -907,9 +934,7 @@ class LocalRunner(BaseRunner):
                 phase = (
                     "cancelled"
                     if current.cancel_requested
-                    else "completed"
-                    if current.exit_code == 0
-                    else "failed"
+                    else "completed" if current.exit_code == 0 else "failed"
                 )
                 status = {
                     "state": phase,

@@ -40,6 +40,69 @@ class WorkerLost(BaseException):
     pass
 
 
+def test_log_snapshots_request_and_store_only_a_bounded_tail(
+    tmp_path: Path, mocker
+) -> None:
+    runner = local.LocalRunner.__new__(local.LocalRunner)
+    runner.work_dir = tmp_path
+    directory = tmp_path / "job" / "task"
+    directory.mkdir(parents=True)
+    receipt = SimpleNamespace(job_id="job", task_id="task")
+    container = mocker.Mock()
+    container.logs.side_effect = lambda **kwargs: iter(
+        [b"x" * (local.LOG_SNAPSHOT_BYTES * 2), b"latest output\n"]
+    )
+    for _ in range(2):
+        runner._snapshot_logs(container, receipt)
+        output = (directory / "output.log").read_bytes()
+        assert output.endswith(b"latest output\n")
+        assert len(output) <= local.LOG_SNAPSHOT_BYTES + 128
+        assert b"Local Docker log snapshot" in output
+    assert container.logs.call_count == 2
+    for call in container.logs.call_args_list:
+        assert call.kwargs["tail"] == 2000
+        assert call.kwargs["stream"] is True
+        assert call.kwargs["follow"] is False
+
+
+def test_empty_log_snapshot_does_not_hide_empty_output(
+    tmp_path: Path, mocker
+) -> None:
+    runner = local.LocalRunner.__new__(local.LocalRunner)
+    runner.work_dir = tmp_path
+    directory = tmp_path / "job" / "task"
+    directory.mkdir(parents=True)
+    container = mocker.Mock()
+    container.logs.return_value = iter(())
+    runner._snapshot_logs(
+        container, SimpleNamespace(job_id="job", task_id="task")
+    )
+    assert (directory / "output.log").read_bytes() == b""
+
+
+def test_failed_log_snapshot_keeps_the_previous_output(
+    tmp_path: Path, mocker
+) -> None:
+    runner = local.LocalRunner.__new__(local.LocalRunner)
+    runner.work_dir = tmp_path
+    directory = tmp_path / "job" / "task"
+    directory.mkdir(parents=True)
+    (directory / "output.log").write_bytes(b"previous output")
+    container = mocker.Mock()
+
+    def broken_stream():
+        yield b"partial output"
+        raise OSError("Docker log stream interrupted")
+
+    container.logs.return_value = broken_stream()
+    with pytest.raises(OSError):
+        runner._snapshot_logs(
+            container, SimpleNamespace(job_id="job", task_id="task")
+        )
+    assert (directory / "output.log").read_bytes() == b"previous output"
+    assert not (directory / ".output.log.snapshot").exists()
+
+
 class FakeContainer:
     def __init__(
         self, engine: "FakeDocker", identifier: str, options: dict
@@ -88,6 +151,7 @@ class FakeContainer:
             "follow": False,
             "stdout": True,
             "stderr": True,
+            "tail": local.LOG_SNAPSHOT_LINES,
         }
         return [b"workflow output\n"]
 
