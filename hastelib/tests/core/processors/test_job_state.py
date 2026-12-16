@@ -644,6 +644,43 @@ def test_follow_on_request_is_idempotent_even_after_child_completion(
     )
 
 
+@pytest.mark.parametrize("workload", [Workload.INFERENCE, Workload.ZIP])
+def test_older_follow_on_request_is_not_replayed_after_a_newer_child(
+    state, workload: Workload
+) -> None:
+    workflow = WORKFLOWS[workload]
+    first = state.repository.begin(
+        workload, record(workload), request_id="first-parent"
+    ).model_dump(mode="json")
+    first[workflow.status] = "Processed"
+    current_job(first, workload)["status"] = "Processed"
+    metadata = state.repository.processor(workload, "project")
+    metadata.save("model", first)
+    second = state.repository.begin(
+        workload,
+        workflow.model.model_validate(first),
+        request_id="second-parent",
+    ).model_dump(mode="json")
+    active_replay = state.repository.begin(
+        workload,
+        workflow.model.model_validate(second),
+        request_id="first-parent",
+    ).model_dump(mode="json")
+    assert attempt_id(active_replay, workload) == attempt_id(second, workload)
+    second[workflow.status] = "Processed"
+    current_job(second, workload)["status"] = "Processed"
+    metadata.save("model", second)
+
+    replay = state.repository.begin(
+        workload,
+        workflow.model.model_validate(second),
+        request_id="first-parent",
+    ).model_dump(mode="json")
+
+    assert attempt_id(replay, workload) == attempt_id(second, workload)
+    assert len(replay[workflow.job]) == 2
+
+
 def test_batch_queue_recovery_respects_the_persisted_backend(state) -> None:
     state.config.runner_type = "azure_batch"
     accepted(state)

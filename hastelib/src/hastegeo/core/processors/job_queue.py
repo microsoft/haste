@@ -84,7 +84,27 @@ class JobQueueProcessor:
                 return
         baseline = self.repository.claim(workload, message)
         if baseline is None:
-            return
+
+            def verify(job: dict) -> bool:
+                if self.config.runner_type != "azure_batch":
+                    return False
+                base_job = self.config.get_azure_batch_config()[
+                    workflow.batch_job
+                ][:64]
+                return job["jobId"] in self._runner(
+                    workload
+                ).find_submission_jobs(base_job, job["taskId"])
+
+            if (
+                self.repository.handle_legacy_handoff(
+                    workload, message, verify
+                )
+                != "adopted"
+            ):
+                return
+            baseline = self.repository.claim(workload, message)
+            if baseline is None:
+                return
         renewal = JobClaimRenewal(self.repository, workload, baseline)
         renewal.start()
         try:

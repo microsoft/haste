@@ -28,6 +28,7 @@ from .metadata import MetadataProcessor
 
 JobRecord = ImageLayer | Model | ModelArtifacts
 RUNTIME_KEY = "_jobRuntime"
+LEGACY_HANDOFFS_KEY = "_legacyHandoffs"
 # Fields another workflow owns; job submissions never restore their snapshot.
 FOREIGN_FIELDS = {
     "IMAGELAYER": frozenset(FOOTPRINT_TILE_FIELDS),
@@ -223,6 +224,7 @@ class RuntimeTurn(BaseModel):
     lease_until: float = 0
     next_poll: float = 0
     request_id: str | None = None
+    handled_request_ids: list[str] = Field(default_factory=list)
     error: str | None = None
     # Consecutive failed turns; sets the retry backoff, reset by progress.
     failures: int = 0
@@ -382,6 +384,12 @@ class JobStateRepository:
                 backend=self.config.runner_type,
                 cleanup=stored.cleanup,
                 submission_pending=legacy_pending,
+                handled_request_ids=list(
+                    dict.fromkeys(
+                        stored.handled_request_ids
+                        + ([stored.request_id] if stored.request_id else [])
+                    )
+                ),
             )
         if not attempt:
             raise ValueError("Job record has no pending execution identity")
@@ -501,6 +509,12 @@ class JobStateRepository:
             if raw is not None and not isinstance(raw, dict):
                 raise ValueError("Job metadata must be an object")
             data = raw
+            if data is not None and data.get(LEGACY_HANDOFFS_KEY, {}).get(
+                workload.value
+            ):
+                raise RuntimeError(
+                    "Legacy task handoff requires operator verification"
+                )
             if cancel:
                 if data is None:
                     raise FileNotFoundError(
@@ -525,11 +539,20 @@ class JobStateRepository:
                     data.get(workflow.message), "Cancellation requested"
                 )
             else:
+                handled_request_ids: list[str] = []
                 if data is not None:
                     old_turn = data.get(RUNTIME_KEY, {}).get(
                         workload.value, {}
                     )
-                    if request_id and old_turn.get("request_id") == request_id:
+                    handled_request_ids = list(
+                        old_turn.get("handled_request_ids") or []
+                    )
+                    old_request_id = old_turn.get("request_id")
+                    if old_request_id and old_request_id not in (
+                        handled_request_ids
+                    ):
+                        handled_request_ids.append(old_request_id)
+                    if request_id and request_id in handled_request_ids:
                         return None
                     if self.needs_processing(data, workload):
                         if request_id:
@@ -583,6 +606,8 @@ class JobStateRepository:
                     attempt=attempt_id(data, workload),
                     backend=self.config.runner_type,
                     request_id=request_id,
+                    handled_request_ids=handled_request_ids
+                    + ([request_id] if request_id else []),
                 )
             turn.revision += 1
             turn.claim = None
@@ -612,6 +637,16 @@ class JobStateRepository:
                 return None
             if not isinstance(raw, dict):
                 raise ValueError("Job metadata must be an object")
+            if raw.get(LEGACY_HANDOFFS_KEY, {}).get(workload.value):
+                return None
+            if (
+                not has_runtime(raw, workload)
+                and raw.get(WORKFLOWS[workload].status)
+                == self.statuses.PENDING.value
+                and message.get(WORKFLOWS[workload].status)
+                == self.statuses.IN_PROGRESS.value
+            ):
+                return None
             if attempt_id(raw, workload) != attempt_id(message, workload):
                 return None
             if not self.needs_processing(raw, workload):
@@ -658,6 +693,135 @@ class JobStateRepository:
             )
             return None
         return result
+
+    def handle_legacy_handoff(
+        self,
+        workload: Workload,
+        message: dict,
+        verify: Callable[[dict], bool],
+    ) -> str:
+        workflow = WORKFLOWS[workload]
+        if message.get(workflow.status) != self.statuses.IN_PROGRESS.value:
+            return "ignored"
+        project_id, record_id = self._identity(message, workload)
+        job = current_job(message, workload)
+        task_id, job_id = job.get("taskId"), job.get("jobId")
+        if not (
+            isinstance(task_id, str)
+            and task_id.startswith(f"{workflow.prefix}-")
+            and isinstance(job_id, str)
+            and all(
+                value
+                and len(value) <= 64
+                and all(char.isalnum() or char in "-_." for char in value)
+                for value in (task_id, job_id)
+            )
+            and job.get("projectId") == project_id
+            and job.get(workflow.key) == record_id
+            and job.get("status") == self.statuses.IN_PROGRESS.value
+        ):
+            return "ignored"
+        metadata = self.processor(workload, project_id)
+        try:
+            snapshot = metadata.load(record_id)
+        except FileNotFoundError:
+            return "ignored"
+        if (
+            not isinstance(snapshot, dict)
+            or has_runtime(snapshot, workload)
+            or snapshot.get(workflow.status) != self.statuses.PENDING.value
+        ):
+            return "ignored"
+        current = current_job(snapshot, workload)
+        pointer = (
+            snapshot.get(workflow.current_task)
+            if workflow.current_task
+            else current.get("taskId")
+        )
+        if workload == Workload.INFERENCE and pointer and pointer != task_id:
+            return "ignored"
+        proven = bool(
+            workload == Workload.INFERENCE
+            and pointer == task_id
+            and current.get("status")
+            not in {
+                self.statuses.COMPLETED.value,
+                self.statuses.FAILED.value,
+                self.statuses.CANCELLED.value,
+            }
+        )
+        if proven:
+            try:
+                proven = verify(job)
+            except Exception as error:
+                self.logger.warning(
+                    "Legacy task verification failed for %s (%s)",
+                    workload.value,
+                    type(error).__name__,
+                )
+                proven = False
+        outcome = "ignored"
+        verified_job = {
+            "jobId": job_id,
+            "taskId": task_id,
+            "projectId": project_id,
+            workflow.key: record_id,
+            "status": self.statuses.IN_PROGRESS.value,
+        }
+        if workload == Workload.ZIP:
+            verified_job["imageLayerId"] = snapshot.get("imageLayerId")
+            verified_job[
+                "dstZipPath"
+            ] = f"{MetadataUtils.hash_string(project_id)}/{task_id}"
+
+        def change(raw: JsonDocument | None) -> dict | None:
+            nonlocal outcome
+            outcome = "ignored"
+            if (
+                not isinstance(raw, dict)
+                or has_runtime(raw, workload)
+                or raw.get(workflow.status) != self.statuses.PENDING.value
+                or current_job(raw, workload) != current
+                or (
+                    workflow.current_task
+                    and raw.get(workflow.current_task) != pointer
+                )
+            ):
+                return None
+            held = raw.setdefault(LEGACY_HANDOFFS_KEY, {}).setdefault(
+                workload.value, []
+            )
+            identity = {"jobId": job_id, "taskId": task_id}
+            if not proven or any(item != identity for item in held):
+                if identity not in held:
+                    held.append(identity)
+                marker = "Legacy task handoff needs operator verification"
+                raw[workflow.message] = MetadataUtils.upsert_status_message(
+                    raw.get(workflow.message), marker, marker
+                )
+                outcome = "held"
+                return raw
+            if workflow.current_task:
+                raw[workflow.job] = [
+                    item
+                    for item in raw.get(workflow.job) or []
+                    if item.get("taskId") != task_id
+                ] + [verified_job]
+                raw[workflow.current_task] = task_id
+            else:
+                raw[workflow.job] = verified_job
+            raw[workflow.status] = self.statuses.IN_PROGRESS.value
+            raw[LEGACY_HANDOFFS_KEY].pop(workload.value, None)
+            self._set_turn(
+                raw,
+                workload,
+                RuntimeTurn(attempt=task_id, backend=self.config.runner_type),
+            )
+            outcome = "adopted"
+            return raw
+
+        metadata.mutate(record_id, change)
+        return outcome
 
     def _update_claim(
         self,
@@ -859,6 +1023,8 @@ class JobStateRepository:
             ) != attempt_id(message, workload):
                 return None
             if not self.needs_processing(raw, workload):
+                return None
+            if raw.get(LEGACY_HANDOFFS_KEY, {}).get(workload.value):
                 return None
             if not has_runtime(raw, workload):
                 if workload != Workload.IMAGERY:

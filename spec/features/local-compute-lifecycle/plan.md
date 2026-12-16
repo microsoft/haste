@@ -29,6 +29,9 @@
 | Fence uncertain Batch submissions and keep cancellation pending until the routed task is found | `backend-dev` | Max review of #217 | US-002, US-004, US-007 | complete |
 | Preserve prediction edits, fresh retry identities, pending cleanup and durable footprint handoffs | `backend-dev` | Max review of #217 | US-005 through US-007 | complete |
 | Recover orphaned local capacity reservations after a lost Docker response | `backend-dev` | Max review of #217 | US-003, US-004 | complete |
+| Mark Batch submission at the task-add boundary and search fallback job IDs | `backend-dev` | Follow-up Max review of #217 | US-002, US-004, US-007 | complete |
+| Retain accepted follow-on identities and safely hold ambiguous legacy handoffs | `backend-dev` | Follow-up Max review of #217 | US-006, US-007 | complete |
+| Align local API and queue runners and recover reassigned reservation slots | `backend-dev` | Follow-up Max review of #217 | US-001 through US-004 | complete |
 
 ## Integration gates
 

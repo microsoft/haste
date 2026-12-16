@@ -151,8 +151,10 @@ Batch replay checks existing tasks across the configured candidate jobs
 before capacity routing and accepts a same-job `TaskExists` race without
 changing the legacy return shape.
 
-Before calling Batch to submit a task, the claimed turn durably records that
-submission may be in flight. If the response is lost, recovery searches the
+Immediately before the Batch task-add request, the claimed turn durably
+records that submission may be in flight. Failures during earlier preflight
+steps can be retried without marking an unsent task as uncertain. If the
+response is lost, recovery searches the
 candidate jobs rather than submitting again. A cancellation searches and
 stops every matching task before acknowledging the nested job; if no task can
 be found, the cancellation remains pending. The same conservative recovery
@@ -182,6 +184,8 @@ new request receives a fresh server-owned task identity, including when a
 legacy queued retry still carries the preceding terminal job.
 Follow-ons have stable request keys. A different follow-on waits if its
 target is busy; it cannot acknowledge another execution as its own work.
+Accepted follow-on request keys remain recorded across later executions so
+an older parent's retry cannot create the same work again.
 Imagery label generation uses an attempt-scoped deterministic ID and
 create-only persistence, preserving labels already edited after a retry.
 
@@ -229,10 +233,17 @@ not the polling path: monitors re-enqueue their own wake-ups with a
 5-minute claim plus one timer interval. Each run reads every job record in
 the environment, once per metadata type shared by the workloads stored in
 the same records, which is why it stays infrequent. It only acts on
-records the job-state pipeline has written. Records from before an upgrade
-continue through their own queue messages, and poison messages for them are
-ignored, except that a poisoned image layer fails as it did before, so
-upgrading never revives old stuck work. One failing record or scan does not
+records the job-state pipeline has written. Records from before an upgrade continue through their own queue messages.
+If an in-progress legacy message names a task missing from a queued record,
+the handoff is adopted only when the stored inference attempt pointer matches
+and the provider confirms that task. Other ambiguous handoffs retain their
+identities in a durable operator-verification hold, and automatic processing
+cannot replace them. New submissions and cancellation also remain blocked
+until an operator resolves the hold, so the system never reports that an
+unverified task stopped.
+Poison messages for older records are ignored, except that a poisoned image
+layer fails as it did before; a held handoff remains protected.
+One failing record or scan does not
 stop recovery of the others. Slow staging
 does not block metadata polling or cancellation delivery. Neither timer owns
 compute in memory, and both resume on a new Function worker.

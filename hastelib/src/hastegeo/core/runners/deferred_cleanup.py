@@ -41,7 +41,7 @@ class DeferredCleanupRunner(BaseRunner):
             result = (routed_job, task_id)
         else:
             if self.before_add is not None:
-                self.before_add()
+                kwargs["before_submit"] = self.before_add
             result = self.runner.add_task(job_id, task_id, **kwargs)
         self.submitted = result
         return result

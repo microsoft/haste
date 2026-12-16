@@ -158,6 +158,258 @@ def test_queue_uses_current_metadata_not_the_message_snapshot(
         assert ("commit", "project", "model") in prediction_locks
 
 
+def test_provider_verified_legacy_handoff_with_matching_pointer_is_adopted(
+    state, mocker
+) -> None:
+    state.config.runner_type = "azure_batch"
+    values = record(Workload.INFERENCE).model_dump(mode="json")
+    task_id = "inf-11111111-1111-4111-8111-111111111111"
+    values["currentInferenceTaskId"] = task_id
+    values["inferenceJobs"] = []
+    metadata = state.repository.processor(Workload.INFERENCE, "project")
+    metadata.save("model", values)
+    message = deepcopy(values)
+    message["inferenceStatus"] = "InProgress"
+    message["inferenceJobs"] = [
+        {
+            "jobId": "routed-job",
+            "taskId": task_id,
+            "projectId": "project",
+            "modelId": "model",
+            "status": "InProgress",
+        }
+    ]
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    runner = mocker.Mock()
+
+    def verify(*args):
+        metadata.save("model", {"name": "new user edit"})
+        return ["routed-job"]
+
+    runner.find_submission_jobs.side_effect = verify
+    mocker.patch.object(processor, "_runner", return_value=runner)
+    mocker.patch.object(
+        processor,
+        "_process_current",
+        side_effect=lambda workload, baseline: (
+            output_for(baseline, workload, "InProgress"),
+            [],
+        ),
+    )
+
+    processor.process(Workload.INFERENCE, message)
+
+    saved = load(state, Workload.INFERENCE)
+    assert current_job(saved, Workload.INFERENCE)["jobId"] == "routed-job"
+    assert saved["inferenceStatus"] == "InProgress"
+    assert saved["name"] == "new user edit"
+    assert state.repository.turn(saved, Workload.INFERENCE).attempt == task_id
+
+
+def test_unprovable_legacy_handoff_is_held_without_overwriting_state(
+    state, mocker
+) -> None:
+    state.config.runner_type = "azure_batch"
+    raw = record(Workload.TRAINING).model_dump(mode="json")
+    state.repository.processor(Workload.TRAINING, "project").save("model", raw)
+    message = deepcopy(raw)
+    message["status"] = "InProgress"
+    message["trainingJob"] = {
+        "jobId": "routed-job",
+        "taskId": "trn-11111111-1111-4111-8111-111111111111",
+        "projectId": "project",
+        "modelId": "model",
+        "status": "InProgress",
+    }
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    work = mocker.patch.object(processor, "_process_current")
+
+    processor.process(Workload.TRAINING, message)
+
+    saved = load(state)
+    assert saved["status"] == "Queued"
+    assert saved["trainingJob"] is None
+    assert "operator verification" in saved["statusMessage"]
+    assert saved["_legacyHandoffs"]["training"][0]["taskId"] == (
+        message["trainingJob"]["taskId"]
+    )
+    with pytest.raises(RuntimeError, match="operator verification"):
+        state.repository.begin(
+            Workload.TRAINING, Model.model_validate(saved), cancel=True
+        )
+    assert load(state)["status"] == "Queued"
+    work.assert_not_called()
+
+
+def test_legacy_handoff_with_missing_provider_task_remains_held(
+    state, mocker
+) -> None:
+    state.config.runner_type = "azure_batch"
+    raw = record(Workload.INFERENCE).model_dump(mode="json")
+    task_id = "inf-11111111-1111-4111-8111-111111111111"
+    raw["currentInferenceTaskId"] = task_id
+    metadata = state.repository.processor(Workload.INFERENCE, "project")
+    metadata.save("model", raw)
+    message = deepcopy(raw)
+    message["inferenceStatus"] = "InProgress"
+    message["inferenceJobs"] = [
+        {
+            "jobId": "routed-job",
+            "taskId": task_id,
+            "projectId": "project",
+            "modelId": "model",
+            "status": "InProgress",
+        }
+    ]
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    runner = mocker.Mock()
+    runner.find_submission_jobs.return_value = []
+    mocker.patch.object(processor, "_runner", return_value=runner)
+    work = mocker.patch.object(processor, "_process_current")
+
+    processor.process(Workload.INFERENCE, message)
+    processor.process(Workload.INFERENCE, raw)
+
+    saved = load(state, Workload.INFERENCE)
+    assert saved["inferenceStatus"] == "Queued"
+    assert saved["_legacyHandoffs"]["inference"][0]["taskId"] == task_id
+    assert "operator verification" in saved["inferenceStatusMessage"]
+    work.assert_not_called()
+
+
+def test_legacy_handoff_with_old_terminal_job_is_held(state, mocker) -> None:
+    state.config.runner_type = "azure_batch"
+    raw = record(Workload.TRAINING).model_dump(mode="json")
+    raw["trainingJob"] = {
+        "jobId": "old-job",
+        "taskId": "trn-old",
+        "projectId": "project",
+        "modelId": "model",
+        "status": "Failed",
+    }
+    state.repository.processor(Workload.TRAINING, "project").save("model", raw)
+    message = deepcopy(raw)
+    message["status"] = "InProgress"
+    message["trainingJob"] = {
+        **raw["trainingJob"],
+        "jobId": "new-job",
+        "taskId": "trn-new",
+        "status": "InProgress",
+    }
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    work = mocker.patch.object(processor, "_process_current")
+
+    processor.process(Workload.TRAINING, message)
+
+    saved = load(state)
+    assert saved["trainingJob"]["taskId"] == "trn-old"
+    assert saved["_legacyHandoffs"]["training"][0]["taskId"] == "trn-new"
+    work.assert_not_called()
+
+
+def test_legacy_zip_pointer_does_not_prove_a_new_attempt(
+    state, mocker
+) -> None:
+    state.config.runner_type = "azure_batch"
+    state.repository.processor(Workload.TRAINING, "project").save(
+        "model", {"projectId": "project", "modelId": "model"}
+    )
+    raw = record(Workload.ZIP).model_dump(mode="json")
+    task_id = "zip-11111111-1111-4111-8111-111111111111"
+    raw["currentZipJobUid"] = task_id
+    metadata = state.repository.processor(Workload.ZIP, "project")
+    metadata.save("model", raw)
+    message = deepcopy(raw)
+    message["zipStatus"] = "InProgress"
+    message["zipJobs"] = [
+        {
+            "jobId": "routed-job",
+            "taskId": task_id,
+            "projectId": "project",
+            "modelId": "model",
+            "status": "InProgress",
+        }
+    ]
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    runner = mocker.patch.object(processor, "_runner")
+    processor.process(Workload.ZIP, message)
+
+    saved = load(state, Workload.ZIP)
+    assert saved["zipStatus"] == "Queued"
+    assert saved["_legacyHandoffs"]["zip"][0]["taskId"] == task_id
+    runner.assert_not_called()
+
+
+def test_legacy_handoff_does_not_override_a_concurrent_newer_attempt(
+    state, mocker
+) -> None:
+    state.config.runner_type = "azure_batch"
+    raw = record(Workload.INFERENCE).model_dump(mode="json")
+    task_id = "inf-11111111-1111-4111-8111-111111111111"
+    raw["currentInferenceTaskId"] = task_id
+    metadata = state.repository.processor(Workload.INFERENCE, "project")
+    metadata.save("model", raw)
+    message = deepcopy(raw)
+    message["inferenceStatus"] = "InProgress"
+    message["inferenceJobs"] = [
+        {
+            "jobId": "routed-job",
+            "taskId": task_id,
+            "projectId": "project",
+            "modelId": "model",
+            "status": "InProgress",
+        }
+    ]
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    runner = mocker.Mock()
+
+    def verify(*args):
+        metadata.save("model", {"currentInferenceTaskId": "inf-new-attempt"})
+        return ["routed-job"]
+
+    runner.find_submission_jobs.side_effect = verify
+    mocker.patch.object(processor, "_runner", return_value=runner)
+    work = mocker.patch.object(processor, "_process_current")
+
+    processor.process(Workload.INFERENCE, message)
+
+    assert load(state, Workload.INFERENCE)["currentInferenceTaskId"] == (
+        "inf-new-attempt"
+    )
+    work.assert_not_called()
+
+
+def test_legacy_handoff_for_a_stale_inference_pointer_is_ignored(
+    state, mocker
+) -> None:
+    state.config.runner_type = "azure_batch"
+    raw = record(Workload.INFERENCE).model_dump(mode="json")
+    raw["currentInferenceTaskId"] = "inf-current"
+    metadata = state.repository.processor(Workload.INFERENCE, "project")
+    metadata.save("model", raw)
+    message = deepcopy(raw)
+    message["currentInferenceTaskId"] = "inf-stale"
+    message["inferenceStatus"] = "InProgress"
+    message["inferenceJobs"] = [
+        {
+            "jobId": "routed-job",
+            "taskId": "inf-stale",
+            "projectId": "project",
+            "modelId": "model",
+            "status": "InProgress",
+        }
+    ]
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    runner = mocker.patch.object(processor, "_runner")
+
+    processor.process(Workload.INFERENCE, message)
+
+    saved = load(state, Workload.INFERENCE)
+    assert saved["currentInferenceTaskId"] == "inf-current"
+    assert not saved.get("_legacyHandoffs")
+    runner.assert_not_called()
+
+
 def test_cleanup_only_runs_after_the_terminal_metadata_commit(
     state, mocker
 ) -> None:
@@ -530,7 +782,8 @@ def test_batch_cancel_during_submission_finds_the_routed_task(
         return_value=training,
     )
 
-    def submit_then_cancel(job_id, task_id):
+    def submit_then_cancel(job_id, task_id, *, before_submit):
+        before_submit()
         assert state.repository.turn(
             load(state), Workload.TRAINING
         ).submission_pending
@@ -622,10 +875,12 @@ def test_post_submission_failure_keeps_batch_acceptance_unresolved(
     message = accepted(state)
     processor = JobQueueProcessor(state.config, repository=state.repository)
     runner = mocker.Mock(config=state.config)
-    runner.add_task.return_value = (
-        "routed-job",
-        message["trainingJob"]["taskId"],
-    )
+
+    def accept(job_id, task_id, *, before_submit):
+        before_submit()
+        return "routed-job", task_id
+
+    runner.add_task.side_effect = accept
     training = SimpleNamespace(runner=runner)
     mocker.patch(
         "hastegeo.core.processors.job_queue.TrainPostprocessor",
@@ -644,6 +899,51 @@ def test_post_submission_failure_keeps_batch_acceptance_unresolved(
     current = load(state)
     assert current["status"] == "Queued"
     assert state.repository.turn(current, Workload.TRAINING).submission_pending
+
+
+def test_batch_preflight_failure_retries_before_submission_marker(
+    state, mocker
+) -> None:
+    state.config.runner_type = "azure_batch"
+    save_training_inputs(state)
+    message = accepted(state)
+    processor = JobQueueProcessor(state.config, repository=state.repository)
+    runner = mocker.Mock(config=state.config)
+    training = SimpleNamespace(runner=runner)
+    mocker.patch(
+        "hastegeo.core.processors.job_queue.TrainPostprocessor",
+        return_value=training,
+    )
+    calls = 0
+
+    def submit(job_id, task_id, *, before_submit):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise TimeoutError("preflight failed before task submission")
+        before_submit()
+        return "routed-job", task_id
+
+    runner.add_task.side_effect = submit
+
+    def process_training():
+        job_id, _ = training.runner.add_task(
+            message["trainingJob"]["jobId"], message["trainingJob"]["taskId"]
+        )
+        output = output_for(message, Workload.TRAINING, "InProgress")
+        output.trainingJob.jobId = job_id
+        return output
+
+    training.process = process_training
+    processor.process(Workload.TRAINING, message)
+    assert not state.repository.turn(
+        load(state), Workload.TRAINING
+    ).submission_pending
+    state.now.value += 31
+    training.runner = runner
+    processor.process(Workload.TRAINING, message)
+    assert calls == 2
+    assert load(state)["status"] == "InProgress"
 
 
 def test_cancel_failure_keeps_the_intent_and_retries_actual_stop(

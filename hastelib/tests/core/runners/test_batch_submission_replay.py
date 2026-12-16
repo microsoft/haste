@@ -3,7 +3,7 @@
 
 import pytest
 from azure.batch.models import BatchErrorException
-from hastegeo.core.runners.azure_batch import AzureBatchRunner
+from hastegeo.core.runners.azure_batch import AzureBatchJob, AzureBatchRunner
 
 from hastelib.tests.core.runners.test_azure_batch_node_errors import (
     _batch_error,
@@ -64,6 +64,8 @@ def test_task_exists_race_replays_the_same_batch_identity(runner) -> None:
         _batch_error("TaskNotFound", 404),
         _batch_error("TaskNotFound", 404),
         _batch_error("TaskNotFound", 404),
+        _batch_error("TaskNotFound", 404),
+        _batch_error("TaskNotFound", 404),
         object(),
     ]
     runner.batch_cluster.add_task.side_effect = _batch_error("TaskExists", 409)
@@ -94,3 +96,64 @@ def test_submission_lookup_finds_all_routed_tasks(runner) -> None:
         "training-pool-a",
         "training-pool-b",
     ]
+
+
+@pytest.mark.parametrize(
+    "pools,existing",
+    [(["pool-a"], "pool-a"), (["pool-a", "pool-b"], "pool-b")],
+)
+def test_submission_lookup_finds_rebinding_fallback(
+    runner, pools: list[str], existing: str
+) -> None:
+    runner.candidate_pool_ids = pools
+
+    def lookup(job_id: str, task_id: str) -> object:
+        if job_id == existing:
+            return object()
+        raise _batch_error("TaskNotFound", 404)
+
+    runner.batch_cluster.batch_client.task.get.side_effect = lookup
+    assert existing in runner.find_submission_jobs("training", "task")
+
+
+def test_submission_marker_runs_immediately_before_task_add(mocker) -> None:
+    job = AzureBatchJob.__new__(AzureBatchJob)
+    job.batch_client = mocker.Mock()
+    job._maybe_sas = mocker.Mock(return_value="https://example.test/data")
+    job._blob_identity = mocker.Mock(return_value=None)
+    events = []
+    job.batch_client.task.add.side_effect = lambda *args: events.append("add")
+
+    job.add_task(
+        job_id="job",
+        task_id="task",
+        image_name="image",
+        command="run",
+        arguments=[],
+        output_container_url="https://example.test/data",
+        before_submit=lambda: events.append("mark"),
+    )
+
+    assert events == ["mark", "add"]
+
+
+def test_preflight_failure_does_not_mark_submission_started(mocker) -> None:
+    job = AzureBatchJob.__new__(AzureBatchJob)
+    job.batch_client = mocker.Mock()
+    job._maybe_sas = mocker.Mock(side_effect=TimeoutError("preflight"))
+    job._blob_identity = mocker.Mock(return_value=None)
+    before_submit = mocker.Mock()
+
+    with pytest.raises(TimeoutError):
+        job.add_task(
+            job_id="job",
+            task_id="task",
+            image_name="image",
+            command="run",
+            arguments=[],
+            output_container_url="https://example.test/data",
+            before_submit=before_submit,
+        )
+
+    before_submit.assert_not_called()
+    job.batch_client.task.add.assert_not_called()

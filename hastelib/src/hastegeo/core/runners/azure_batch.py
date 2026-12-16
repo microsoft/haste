@@ -4,6 +4,7 @@
 import io
 import time
 from datetime import datetime, timedelta, timezone
+from typing import Callable
 from urllib.parse import urlparse
 
 from azure.batch import BatchServiceClient
@@ -185,6 +186,7 @@ class AzureBatchRunner(BaseRunner):
         file_pattern=None,
         env_vars=None,
         idempotent=False,
+        before_submit: Callable[[], None] | None = None,
     ):
         if image_name is None:
             image_name = self.batch_config["docker_image"]
@@ -207,6 +209,8 @@ class AzureBatchRunner(BaseRunner):
         if job_id and task_id:
             existing_job = self._find_existing_task(job_id, task_id)
             if existing_job is not None:
+                if before_submit is not None:
+                    before_submit()
                 return existing_job, task_id
 
         # Capacity-aware routing (v2.1.0): pick the pool at submit time from the
@@ -296,6 +300,7 @@ class AzureBatchRunner(BaseRunner):
                 file_pattern=file_pattern,
                 env_vars=env_vars,
                 retention_time=self.batch_config["task_retention_time"],
+                before_submit=before_submit,
             )
         except BatchErrorException as error:
             if batch_error_code(error) != "TaskExists":
@@ -308,15 +313,12 @@ class AzureBatchRunner(BaseRunner):
         return found[0] if found else None
 
     def find_submission_jobs(self, job_id: str, task_id: str) -> list[str]:
-        job_ids = dict.fromkeys(
-            [
-                job_id,
-                *(
-                    resolve_job_id(job_id, pool, self.candidate_pool_ids)
-                    for pool in self.candidate_pool_ids
-                ),
-            ]
-        )
+        job_ids = {job_id: None}
+        for pool in self.candidate_pool_ids:
+            routed = resolve_job_id(job_id, pool, self.candidate_pool_ids)
+            job_ids[routed] = None
+            fallback = resolve_job_id(routed, pool, [routed, pool])
+            job_ids[fallback] = None
         found = []
         for candidate in job_ids:
             try:
@@ -742,6 +744,7 @@ class AzureBatchJob:
         file_pattern=None,
         env_vars=None,
         retention_time=None,
+        before_submit: Callable[[], None] | None = None,
     ):
         task_container_settings = TaskContainerSettings(
             image_name=image_name,
@@ -831,6 +834,8 @@ class AzureBatchJob:
             ),
             output_files=output_files,
         )
+        if before_submit is not None:
+            before_submit()
         self.batch_client.task.add(job_id, task)
 
     def is_job_active(self, job_id):
