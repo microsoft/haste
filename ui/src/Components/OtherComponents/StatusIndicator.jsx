@@ -63,6 +63,9 @@ const StatusIndicator = ({ currentStep, totalSteps, progressPct, status, statusM
                 {`${prefix}: ${presentation.label}`}
               </div>
             )}
+            {presentation.label === "Cancelled" && getLastMessageWithTimestamp() && (
+              <span className="ms-2">{getLastMessageWithTimestamp()}</span>
+            )}
           </div>
           {presentation.active && (
             <MessageProgressBar

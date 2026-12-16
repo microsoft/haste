@@ -108,6 +108,10 @@
     .meter > span:after {
       animation: none;
     }
+    .message-progress-indeterminate > span {
+      width: 100%;
+      background-color: #666666;
+    }
   }
 
   .message-progress-text {

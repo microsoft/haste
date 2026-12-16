@@ -12,7 +12,7 @@ const MessageProgressBar = ({ progress, message = "", stepText = "", indetermina
 
   return (
     <React.Fragment>
-      <div className="message-progress">
+      <div className="message-progress" title={label}>
         <div
           className={`meter p-0 message-progress-meter${indeterminate ? " message-progress-indeterminate" : ""}`}
           {...attributes}
@@ -23,7 +23,7 @@ const MessageProgressBar = ({ progress, message = "", stepText = "", indetermina
         </div>
 
         <span className="message-progress-text">
-          <Text className="text-light progress-text" title={label}>
+          <Text className="text-light progress-text">
             {label}
           </Text>
         </span>
