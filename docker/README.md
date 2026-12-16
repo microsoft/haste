@@ -248,6 +248,10 @@ HOST_IP=<YOUR_VM_PUBLIC_IP>
 # For local dev, run `az login` first and ensure your account has the
 # "Azure Maps Data Reader" role on the Maps account.
 VITE_AZURE_MAPS_CLIENT_ID=<YOUR_AZURE_MAPS_CLIENT_ID>
+
+# Local docker-compose only: an Azure Maps subscription key takes precedence
+# over the client ID and needs no `az login`. Leave empty for Azure AD auth.
+VITE_AZURE_MAPS_KEY=<YOUR_AZURE_MAPS_KEY>
 ```
 
 > **Important:** `HOST_IP` is interpolated into every `VITE_*` URL that the UI

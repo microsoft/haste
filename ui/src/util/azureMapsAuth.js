@@ -5,10 +5,15 @@ import { apiGet } from "./api";
 
 const AZURE_MAPS_CLIENT_ID = import.meta.env.VITE_AZURE_MAPS_CLIENT_ID;
 
+// Local docker-compose only: a subscription key replaces Azure AD auth.
+const AZURE_MAPS_KEY = import.meta.env.VITE_AZURE_MAPS_KEY;
+const hasSubscriptionKey = !!AZURE_MAPS_KEY;
+
 const isPlaceholderClientId =
-  !AZURE_MAPS_CLIENT_ID ||
-  AZURE_MAPS_CLIENT_ID === "placeholder" ||
-  AZURE_MAPS_CLIENT_ID.startsWith("placeholder");
+  !hasSubscriptionKey &&
+  (!AZURE_MAPS_CLIENT_ID ||
+    AZURE_MAPS_CLIENT_ID === "placeholder" ||
+    AZURE_MAPS_CLIENT_ID.startsWith("placeholder"));
 
 /**
  * Fetches an Azure AD token for Azure Maps from the backend API.
@@ -49,6 +54,12 @@ async function getAzureMapsToken(resolve, reject) {
  * using anonymous auth with managed identity.
  */
 export function getAzureMapsAuthOptions() {
+  if (hasSubscriptionKey) {
+    return {
+      authType: "subscriptionKey",
+      subscriptionKey: AZURE_MAPS_KEY,
+    };
+  }
   return {
     authType: "anonymous",
     clientId: AZURE_MAPS_CLIENT_ID,
