@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 from typing import Optional, Tuple
 
 import numpy as np
@@ -59,43 +61,64 @@ def extract_aoi_polygon(
     """
     import fiona.transform
 
-    with rasterio.open(cog_path) as f:
-        data = f.read()
-        transform = f.transform
-        crs = f.crs.to_string()
+    largest_shape = None
+    region_count = 0
+    # Keep full-resolution connectivity without retaining a scene-sized array.
+    with (
+        tempfile.TemporaryDirectory(prefix="haste-aoi-") as directory,
+        rasterio.Env(GDAL_CACHEMAX=64 * 1024 * 1024),
+        rasterio.open(cog_path) as source,
+    ):
+        crs = source.crs.to_string()
+        mask_path = os.path.join(directory, "valid.tif")
+        with rasterio.open(
+            mask_path,
+            "w",
+            driver="GTiff",
+            width=source.width,
+            height=source.height,
+            count=1,
+            dtype="uint8",
+            crs=source.crs,
+            transform=source.transform,
+            tiled=True,
+            blockxsize=256,
+            blockysize=256,
+            BIGTIFF="IF_SAFER",
+        ) as mask_dataset:
+            for _, window in mask_dataset.block_windows(1):
+                valid = np.zeros(
+                    (int(window.height), int(window.width)), dtype=bool
+                )
+                for band in source.indexes:
+                    valid |= source.read(band, window=window) != 0
+                mask_dataset.write(valid.astype(np.uint8), 1, window=window)
 
-    num_channels, _, _ = data.shape
-    mask = ((data == 0).sum(axis=0) != num_channels).astype(np.uint8)
+        with rasterio.open(mask_path) as mask_dataset:
+            mask_band = rasterio.band(mask_dataset, 1)
+            for geom, _ in rasterio.features.shapes(
+                mask_band,
+                mask=mask_band,
+                transform=source.transform,
+            ):
+                shape = shapely.geometry.shape(geom)
+                region_count += 1
+                if largest_shape is None or shape.area > largest_shape.area:
+                    largest_shape = shape
 
-    features = list(rasterio.features.shapes(mask, transform=transform))
-
-    geoms = []
-    areas = []
-    for geom, val in features:
-        if val == 1:
-            shape = shapely.geometry.shape(geom)
-            areas.append(shape.area)
-            geoms.append(geom)
-
-    if not geoms:
+    if largest_shape is None:
         raise ValueError(
             f"No valid-data regions found in {cog_path} (mask is all zero)."
         )
 
-    if len(geoms) > 1:
+    if region_count > 1:
         logger.warning(
             "Found %d valid-data regions in %s; choosing largest by area.",
-            len(geoms),
+            region_count,
             cog_path,
         )
-        max_area = max(areas)
-        geom = next(g for g, a in zip(geoms, areas) if a == max_area)
-    else:
-        geom = geoms[0]
-
-    shape = shapely.geometry.shape(geom)
     # Drop any holes — we only want the outer footprint
-    exterior_shape = shapely.geometry.Polygon(list(shape.exterior.coords))
+    exterior_shape = shapely.geometry.Polygon(largest_shape.exterior.coords)
 
     if crs == "EPSG:4326":
         # 1 degree lat ≈ 111,139 m

@@ -130,10 +130,15 @@ services:
       METADATA_STORAGE_TYPE: "blob"
       IMAGERY_STORAGE_TYPE: "blob"
       ARTIFACT_STORAGE_TYPE: "blob"
+      RUNNER_TYPE: "local"
       TITILER_ENDPOINT: "http://titiler:8000/"
       TITILER_PUBLIC_ENDPOINT: "http://${HOST_IP:-localhost}:7071/api/titiler/"
+      HASTE_OUTPUT_DIR: "/shared/azurite"
+      HASTE_DOCKER_NETWORK: "docker_default"
+      HASTE_DOCKER_AZURITE_VOLUME: "docker_azurite-data"
     volumes:
       - ../data:/app/data
+      - azurite-data:/shared/azurite  # LocalRunner in the API needs the shared task workspace
       - /var/run/docker.sock:/var/run/docker.sock
     group_add:
       - "${DOCKER_GID:-1001}"
@@ -234,6 +239,7 @@ services:
       VITE_PROJECT_STORAGE_APIM_URL: "http://${HOST_IP:-localhost}:10000"
       VITE_TITILER_URL: "http://${HOST_IP:-localhost}:7071/api/titiler/"
       VITE_AZURE_MAPS_CLIENT_ID: "${VITE_AZURE_MAPS_CLIENT_ID:-placeholder}"
+      VITE_AZURE_MAPS_KEY: "${VITE_AZURE_MAPS_KEY:-}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

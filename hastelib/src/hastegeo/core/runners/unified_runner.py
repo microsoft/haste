@@ -72,3 +72,6 @@ class UnifiedRunner:
 
     def cancel_task(self, job_id, task_id):
         return self.runner.cancel_task(job_id, task_id)
+
+    def find_submission_jobs(self, job_id: str, task_id: str) -> list[str]:
+        return self.runner.find_submission_jobs(job_id, task_id)
