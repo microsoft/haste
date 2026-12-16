@@ -49,6 +49,12 @@ keeps it through execution and required output persistence. Excess receipts
 remain queued and are considered in acceptance order on each reconciliation.
 Only the owning execution may release a reservation. Crash recovery reuses
 both the reservation and the deterministic workload container.
+Imagery AOI extraction must not load a full multi-band scene into memory.
+It builds the nonzero-in-any-band mask in 256-by-256 windows on temporary
+disk and streams polygon candidates, retaining only the largest region.
+This preserves full-resolution connectivity, existing hole removal and
+EPSG:4326 output without raising the worker memory limit. Temporary raster
+storage is removed on success or exception.
 If Docker creates a reservation but its response is lost before the receipt
 records the slot, terminal reconciliation locates the reservation by its
 execution and volume ownership labels and releases only that reservation.

@@ -32,6 +32,7 @@
 | Mark Batch submission at the task-add boundary and search fallback job IDs | `backend-dev` | Follow-up Max review of #217 | US-002, US-004, US-007 | complete |
 | Retain accepted follow-on identities and safely hold ambiguous legacy handoffs | `backend-dev` | Follow-up Max review of #217 | US-006, US-007 | complete |
 | Align local API and queue runners and recover reassigned reservation slots | `backend-dev` | Follow-up Max review of #217 | US-001 through US-004 | complete |
+| Bound imagery AOI extraction memory with a windowed disk mask and streaming polygon selection | `backend-dev` | Full-scene OOM reproduction | US-003, US-005 | complete |
 
 ## Integration gates
 
