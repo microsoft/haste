@@ -88,6 +88,31 @@ def _safe_div(num: float, den: float) -> float:
     return num / den if den > 0 else 0.0
 
 
+def _wilson_interval(
+    p_hat: float, n: int, sampling_fraction: float
+) -> tuple[float, float]:
+    """Two-sided 95% Wilson score interval for a sampled proportion.
+
+    Unlike ``p_hat +/- z * SE``, the bounds always stay within [0, 1] and
+    the interval keeps a usable width when few or no positives are sampled.
+
+    The finite-population correction enters through the effective sample
+    size, chosen so that ``p_hat * (1 - p_hat) / n_eff`` equals the variance
+    behind the reported standard error. A full census has no sampling error,
+    so its interval is the point estimate.
+    """
+    if sampling_fraction >= 1:
+        return p_hat, p_hat
+    n_eff = (n - 1) / (1 - sampling_fraction)
+    z2 = _Z_95**2
+    center = n_eff * p_hat + z2 / 2
+    half_width = _Z_95 * math.sqrt(n_eff * p_hat * (1 - p_hat) + z2 / 4)
+    lower = (center - half_width) / (n_eff + z2)
+    upper = (center + half_width) / (n_eff + z2)
+    # The exact bounds are in range; this only absorbs rounding error.
+    return max(lower, 0.0), min(upper, 1.0)
+
+
 def _average_precision(y_true: list[int], y_score: list[float]) -> float:
     """Average precision (area under the precision-recall curve).
 
@@ -348,13 +373,14 @@ def compute_assessment_report(
             else 0.0
         )
         se_p = math.sqrt(max(var_p, 0.0))
+        ci_lower, ci_upper = _wilson_interval(p_hat, population_n, f)
         population_extra = {
             "pHat": _round(p_hat),
             "samplingFraction": _round(f, 6),
             "sePHat": _round(se_p, 6),
             "estimatedDamaged": _round(N * p_hat, 1),
-            "ciLower": _round(N * (p_hat - _Z_95 * se_p), 1),
-            "ciUpper": _round(N * (p_hat + _Z_95 * se_p), 1),
+            "ciLower": _round(N * ci_lower, 1),
+            "ciUpper": _round(N * ci_upper, 1),
         }
     else:
         population_extra = {
