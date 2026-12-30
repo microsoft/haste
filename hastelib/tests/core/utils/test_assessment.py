@@ -219,6 +219,46 @@ class TestComputeAssessmentReport(unittest.TestCase):
         self.assertAlmostEqual(pop["ciLower"], pop["estimatedDamaged"])
         self.assertAlmostEqual(pop["ciUpper"], pop["estimatedDamaged"])
 
+    def _population_estimate(self, *, N, n, x):
+        """Population estimate for x damaged out of n labeled, N in total."""
+        ids = [f"b{i}" for i in range(N)]
+        inputs = AssessmentInputs(
+            damage_fractions={bid: 0.0 for bid in ids},
+            areas_m2={bid: 100.0 for bid in ids},
+            labels={
+                bid: (DAMAGED if i < x else NOT_DAMAGED)
+                for i, bid in enumerate(ids[:n])
+            },
+        )
+        return compute_assessment_report(inputs)["populationEstimate"]
+
+    def test_ci_lower_bound_not_negative_for_rare_damage(self):
+        # Sample sizes from issue #116, which reported a CI of [-373, 2334].
+        pop = self._population_estimate(N=97541, n=199, x=2)
+        self.assertAlmostEqual(pop["estimatedDamaged"], 980.3)
+        self.assertAlmostEqual(pop["ciLower"], 268.8)
+        self.assertAlmostEqual(pop["ciUpper"], 3507.3)
+
+    def test_ci_stays_within_population(self):
+        for N, n in ((1000, 1), (1000, 2), (1000, 50), (60, 50)):
+            for x in {0, 1, n // 2, n - 1, n}:
+                with self.subTest(N=N, n=n, x=x):
+                    pop = self._population_estimate(N=N, n=n, x=x)
+                    self.assertGreaterEqual(pop["ciLower"], 0.0)
+                    self.assertLessEqual(
+                        pop["ciLower"], pop["estimatedDamaged"]
+                    )
+                    self.assertGreaterEqual(
+                        pop["ciUpper"], pop["estimatedDamaged"]
+                    )
+                    self.assertLessEqual(pop["ciUpper"], N)
+
+    def test_ci_has_width_when_no_damage_is_sampled(self):
+        # Finding no damage in a sample does not prove there is none.
+        pop = self._population_estimate(N=1000, n=50, x=0)
+        self.assertEqual(pop["ciLower"], 0.0)
+        self.assertGreater(pop["ciUpper"], 0.0)
+
     def test_json_finite_values_only(self):
         # Round-trip through json to make sure no NaN / inf snuck through.
         import json

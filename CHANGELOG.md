@@ -25,6 +25,10 @@ conventions are documented in [RELEASING.md](RELEASING.md).
 
 ### Fixed
 
+- **Assessment Report confidence interval.** The 95% interval for the number
+  of damaged buildings now uses the Wilson score method, so it no longer goes
+  below zero or above the number of buildings when little damage is sampled
+  (#116).
 - **Previews for existing Help Docs videos.** The seven Overview, Projects,
   and Image Layers recordings now show lightweight title-frame thumbnails
   without preloading the videos.
